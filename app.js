@@ -4860,6 +4860,7 @@ function switchPortalView(viewId) {
         }
     }
     if (viewId === 'workoutView') {
+        if (typeof refreshAthletePrescribedWorkouts === 'function') refreshAthletePrescribedWorkouts();
         AppState.currentDay = getDayKeyFromDate(AppState.selectedDate || new Date());
         if (typeof renderWorkoutDaysNav === 'function') renderWorkoutDaysNav();
         if (typeof renderWorkoutDay === 'function') renderWorkoutDay(AppState.currentDay);
@@ -35753,15 +35754,23 @@ const CoachWeeklyMirror = {
         if (AppState && AppState.profile && AppState.profile.id === athId) {
             AppState.profile.prescribed_workouts = workoutData;
         }
+        let supabaseSyncOk = true;
+        let supabaseSyncErr = '';
         if (typeof persistPrescribedWorkoutsToSupabase === 'function') {
-            await persistPrescribedWorkoutsToSupabase(athId, workoutData);
+            const syncRes = await persistPrescribedWorkoutsToSupabase(athId, workoutData);
+            if (syncRes && syncRes.ok === false) {
+                supabaseSyncOk = false;
+                supabaseSyncErr = (syncRes.error && syncRes.error.message) || 'Permisos RLS de Supabase bloquearon la actualización.';
+            }
         }
 
         this.render();
         if (typeof renderDynamicWeekStrip === 'function') renderDynamicWeekStrip();
         if (typeof renderWorkoutDaysNav === 'function') renderWorkoutDaysNav();
         if (typeof renderWorkoutDay === 'function') renderWorkoutDay(dayKey, dateStr);
-        if (showToastMsg && typeof showSensToast === 'function') {
+        if (!supabaseSyncOk && typeof showSensToast === 'function') {
+            showSensToast(`Guardado solo local (Supabase bloqueado): ${supabaseSyncErr}`, 'alert', 7000);
+        } else if (showToastMsg && typeof showSensToast === 'function') {
             showSensToast(`✓ ${showToastMsg}`, 'champagne');
         }
     }
