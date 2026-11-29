@@ -12314,8 +12314,12 @@ function initCoachOS() {
         }
 
         if (resolvedPaneId === 'paneWorkouts') {
-            if (typeof CoachWorkoutsMaster !== 'undefined' && typeof CoachWorkoutsMaster.syncActiveAthlete === 'function' && AppState.activeAthleteId && CoachWorkoutsMaster.activeAthleteId !== AppState.activeAthleteId) {
-                CoachWorkoutsMaster.syncActiveAthlete(AppState.activeAthleteId);
+            if (typeof CoachWorkoutsMaster !== 'undefined') {
+                if (typeof CoachWorkoutsMaster.syncActiveAthlete === 'function' && AppState.activeAthleteId && CoachWorkoutsMaster.activeAthleteId !== AppState.activeAthleteId) {
+                    CoachWorkoutsMaster.syncActiveAthlete(AppState.activeAthleteId);
+                } else if (CoachWorkoutsMaster.activeVision === 'month' && typeof CoachWorkoutsMaster.renderMonthCalendar === 'function') {
+                    CoachWorkoutsMaster.renderMonthCalendar();
+                }
             }
             if (typeof renderCoachDynamicWeekStrip === 'function') renderCoachDynamicWeekStrip();
             if (typeof renderCoachAssignedExercises === 'function') renderCoachAssignedExercises();
@@ -29699,9 +29703,25 @@ const CoachRoutineTemplatesManager = {
         const all = this.getTemplates().filter(t => t.id !== tplId);
         this.saveAllTemplates(all);
         this.renderModal();
+        if (typeof window.renderCoachTemplatesLibraryTab === 'function') window.renderCoachTemplatesLibraryTab();
         if (typeof showSensToast === 'function') {
             showSensToast('Plantilla eliminada de la biblioteca.', 'champagne');
         }
+    },
+
+    duplicateTemplate(tplId) {
+        const src = this.getTemplates().find(t => t.id === tplId);
+        if (!src) return null;
+        const copy = JSON.parse(JSON.stringify(src));
+        copy.id = 'custom-' + Date.now();
+        copy.title = `${src.title} (Copia)`;
+        this.saveTemplate(copy);
+        this.renderModal();
+        if (typeof window.renderCoachTemplatesLibraryTab === 'function') window.renderCoachTemplatesLibraryTab();
+        if (typeof showSensToast === 'function') {
+            showSensToast(`✓ Plantilla duplicada como "${copy.title}".`, 'champagne');
+        }
+        return copy;
     },
 
     init() {
@@ -29775,12 +29795,15 @@ const CoachRoutineTemplatesManager = {
                         ${daysBadgesHtml}
                     </div>
 
-                    <div style="display: flex; justify-content: flex-end; gap: 8px;">
+                    <div style="display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px;">
+                        <button type="button" class="btn btn-outline btn-sm btn-dup-tpl" data-tpl-id="${tpl.id}" style="font-size: 11.5px; padding: 6px 12px; border-radius: 8px;">
+                            Duplicar
+                        </button>
                         <button type="button" class="btn btn-outline btn-sm btn-edit-tpl" data-tpl-id="${tpl.id}" style="font-size: 11.5px; padding: 6px 12px; border-radius: 8px;">
                             Editar
                         </button>
-                        <button type="button" class="btn btn-primary btn-sm btn-load-tpl" data-tpl-id="${tpl.id}" style="background: #9E7D4B; color: #FFFFFF; font-weight: 700; font-size: 11.5px; padding: 6px 14px; border-radius: 8px;">
-                            Cargar en el Planificador Masivo →
+                        <button type="button" class="btn btn-primary btn-sm btn-apply-dates-tpl" data-tpl-id="${tpl.id}" style="background: #121214; color: #FAF9F6; font-weight: 700; font-size: 11.5px; padding: 6px 14px; border-radius: 8px; border: none;">
+                            Aplicar con fechas →
                         </button>
                     </div>
                 </div>
@@ -29788,6 +29811,14 @@ const CoachRoutineTemplatesManager = {
         });
 
         container.innerHTML = html;
+
+        // Wiring duplicar plantilla
+        container.querySelectorAll('.btn-dup-tpl').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const tplId = btn.getAttribute('data-tpl-id');
+                this.duplicateTemplate(tplId);
+            });
+        });
 
         // Wiring editar plantilla
         container.querySelectorAll('.btn-edit-tpl').forEach(btn => {
@@ -29800,7 +29831,20 @@ const CoachRoutineTemplatesManager = {
             });
         });
 
-        // Wiring cargar plantilla
+        // Wiring aplicar con fechas de inicio y fin
+        container.querySelectorAll('.btn-apply-dates-tpl').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const tplId = btn.getAttribute('data-tpl-id');
+                this.closeModal();
+                if (typeof window.openCoachTemplateAssignSheet === 'function') {
+                    window.openCoachTemplateAssignSheet('workout', tplId);
+                } else {
+                    this.loadTemplateIntoWizard(tplId);
+                }
+            });
+        });
+
+        // Wiring legacy btn-load-tpl si existe
         container.querySelectorAll('.btn-load-tpl').forEach(btn => {
             btn.addEventListener('click', () => {
                 const tplId = btn.getAttribute('data-tpl-id');
@@ -29908,9 +29952,28 @@ const CoachRoutineTemplatesManager = {
         }
     },
 
-    async applyTemplateDirectlyToAthlete(tplId, athleteId) {
+    async applyTemplateDirectlyToAthlete(tplId, athleteId, options = {}) {
         const tpl = this.getTemplates().find(t => t.id === tplId);
         if (!tpl || !athleteId) return false;
+
+        const mode = options.mode === 'fill_empty' ? 'fill_empty' : 'overwrite';
+        const parseLocal = (isoStr, fallbackDate) => {
+            if (isoStr && /^\d{4}-\d{2}-\d{2}$/.test(isoStr)) {
+                const [yy, mm, dd] = isoStr.split('-').map(Number);
+                return new Date(yy, mm - 1, dd);
+            }
+            return new Date(fallbackDate.getFullYear(), fallbackDate.getMonth(), fallbackDate.getDate());
+        };
+        const fmtLocal = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+        const today = new Date();
+        const startD = parseLocal(options.startDate, today);
+        const defaultEnd = new Date(startD.getFullYear(), startD.getMonth(), startD.getDate() + 27);
+        const endD = parseLocal(options.endDate, defaultEnd);
+        if (endD < startD) endD.setTime(startD.getTime());
+
+        const startIso = fmtLocal(startD);
+        const endIso = fmtLocal(endD);
 
         const workoutData = (typeof getCoachAthleteWorkoutData === 'function' ? getCoachAthleteWorkoutData(athleteId) : null) || {};
         if (!workoutData.calendar_schedule || typeof workoutData.calendar_schedule !== 'object') {
@@ -29935,43 +29998,50 @@ const CoachRoutineTemplatesManager = {
                     muscles: [...(tDay.muscles || [])],
                     exercises: JSON.parse(JSON.stringify(tDay.exercises || []))
                 };
-            } else {
+            } else if (mode === 'overwrite') {
                 workoutData[dayKey] = {
                     title: 'Descanso / Recuperación',
-                    modality: athMod,
+                    modality: 'descanso',
                     muscles: [],
                     exercises: []
                 };
             }
         }
 
-        // Limpiar fechas futuras no completadas de rutinas viejas y proyectar 28 días (4 semanas)
-        const today = new Date();
-        const todayIso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
-        Object.keys(workoutData.calendar_schedule).forEach(dKey => {
-            if (dKey >= todayIso && !workoutData.calendar_schedule[dKey]?.completed) {
-                delete workoutData.calendar_schedule[dKey];
-            }
-        });
-        for (let offset = 0; offset < 28; offset++) {
-            const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() + offset);
-            const y = d.getFullYear();
-            const m = String(d.getMonth() + 1).padStart(2, '0');
-            const dd = String(d.getDate()).padStart(2, '0');
-            const dateStr = `${y}-${m}-${dd}`;
-            if (workoutData.calendar_schedule[dateStr]?.completed) continue;
-            const tDay = dowMap[d.getDay()];
-            if (tDay) {
-                workoutData.calendar_schedule[dateStr] = {
-                    dateStr,
-                    dayOfWeek: tDay.dayName || '',
-                    title: `${tDay.dayName || 'Entreno'} · ${tpl.title}`,
-                    modality: athMod === 'online' ? 'online' : (tDay.modality || athMod),
-                    completed: false,
-                    exercises: JSON.parse(JSON.stringify(tDay.exercises || []))
-                };
-            }
+        // Si overwrite, limpiar sesiones no completadas dentro del rango elegido antes de proyectar
+        if (mode === 'overwrite') {
+            Object.keys(workoutData.calendar_schedule).forEach(dKey => {
+                if (dKey >= startIso && dKey <= endIso && !workoutData.calendar_schedule[dKey]?.completed) {
+                    delete workoutData.calendar_schedule[dKey];
+                }
+            });
         }
+
+        const cursor = new Date(startD.getFullYear(), startD.getMonth(), startD.getDate());
+        let scheduledCount = 0;
+        while (cursor <= endD && scheduledCount < 366) {
+            const dateStr = fmtLocal(cursor);
+            const existing = workoutData.calendar_schedule[dateStr];
+            const hasExistingEx = Boolean(existing && Array.isArray(existing.exercises) && existing.exercises.length > 0);
+            if (!(existing && existing.completed) && !(mode === 'fill_empty' && hasExistingEx)) {
+                const tDay = dowMap[cursor.getDay()];
+                if (tDay) {
+                    workoutData.calendar_schedule[dateStr] = {
+                        dateStr,
+                        dayOfWeek: tDay.dayName || '',
+                        title: `${tDay.dayName || 'Entreno'} · ${tpl.title}`,
+                        modality: athMod === 'online' ? 'online' : (tDay.modality || athMod),
+                        completed: false,
+                        exercises: JSON.parse(JSON.stringify(tDay.exercises || []))
+                    };
+                }
+            }
+            cursor.setDate(cursor.getDate() + 1);
+            scheduledCount++;
+        }
+
+        workoutData.updated_at = new Date().toISOString();
+        workoutData.last_mass_update = workoutData.updated_at;
 
         if (typeof CoachMultiDayActionsManager !== 'undefined' && typeof CoachMultiDayActionsManager.persistWorkoutData === 'function') {
             const prevAth = CoachMultiDayActionsManager.activeAthleteId;
@@ -29986,6 +30056,16 @@ const CoachRoutineTemplatesManager = {
                 localStorage.setItem(`sens_prescribed_workouts_${athleteId}`, JSON.stringify(workoutData));
             } catch (_) {}
         }
+
+        if (typeof CoachWorkoutsMaster !== 'undefined') {
+            CoachWorkoutsMaster.activeAthleteId = athleteId;
+            if (typeof CoachWorkoutsMaster.renderMonthCalendar === 'function') CoachWorkoutsMaster.renderMonthCalendar();
+            if (CoachWorkoutsMaster.selectedCalendarDateStr && typeof CoachWorkoutsMaster.renderMonthDayDetail === 'function') {
+                CoachWorkoutsMaster.renderMonthDayDetail(CoachWorkoutsMaster.selectedCalendarDateStr);
+            }
+        }
+        if (typeof renderCoachDynamicWeekStrip === 'function') renderCoachDynamicWeekStrip();
+        if (typeof renderCoachAssignedExercises === 'function') renderCoachAssignedExercises();
         return true;
     }
 };
@@ -30060,6 +30140,21 @@ const CoachNutritionTemplatesManager = {
     deleteTemplate(tplId) {
         const all = this.getTemplates().filter(t => t.id !== tplId);
         this.saveAllTemplates(all);
+        if (typeof window.renderCoachTemplatesLibraryTab === 'function') window.renderCoachTemplatesLibraryTab();
+    },
+
+    duplicateTemplate(tplId) {
+        const src = this.getTemplates().find(t => t.id === tplId);
+        if (!src) return null;
+        const copy = JSON.parse(JSON.stringify(src));
+        copy.id = 'ntpl-' + Date.now();
+        copy.title = `${src.title} (Copia)`;
+        this.saveTemplate(copy);
+        if (typeof window.renderCoachTemplatesLibraryTab === 'function') window.renderCoachTemplatesLibraryTab();
+        if (typeof showSensToast === 'function') {
+            showSensToast(`✓ Plantilla duplicada como "${copy.title}".`, 'champagne');
+        }
+        return copy;
     },
 
     applyTemplateToAthlete(tplId, athleteId) {
@@ -30888,10 +30983,22 @@ window.attachSensDragReorder = function (containerEl, itemSelector, handleSelect
         state.sheetBound = true;
     }
 
+    function fmtLocalIso(d) {
+        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    }
+
+    function addDaysToIso(isoStr, daysToAdd) {
+        const parts = (isoStr || '').split('-').map(Number);
+        const base = parts.length === 3 ? new Date(parts[0], parts[1] - 1, parts[2]) : new Date();
+        base.setDate(base.getDate() + daysToAdd);
+        return fmtLocalIso(base);
+    }
+
     function renderAssignAthletesList(filterQuery = '') {
         const listEl = document.getElementById('ctAssignAthleteList');
         if (!listEl) return;
-        const activeAthId = (typeof getActiveAthleteId === 'function' ? getActiveAthleteId() : null) || AppState.activeAthleteId || 'mock_vip';
+        const activeAthId = state.selectedAssignAthleteId || (typeof AppState !== 'undefined' && AppState.activeAthleteId) || (typeof getActiveAthleteId === 'function' ? getActiveAthleteId() : null) || 'mock_vip';
+        state.selectedAssignAthleteId = activeAthId;
         const q = (filterQuery || '').trim().toLowerCase();
         const athletes = getRosterAthletes().filter(a => {
             const name = (a.full_name || a.email || '').toLowerCase();
@@ -30904,46 +31011,94 @@ window.attachSensDragReorder = function (containerEl, itemSelector, handleSelect
         }
 
         listEl.innerHTML = athletes.map(a => {
-            const isActive = a.id === activeAthId;
+            const isSelected = a.id === state.selectedAssignAthleteId;
             return `
                 <button type="button" class="ct-assign-ath-btn" data-ath-id="${esc(a.id)}"
-                    style="width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 14px; background: #FFFFFF; border: 1px solid rgba(18,18,20,0.1); border-radius: 14px; text-align: left; cursor: pointer;">
+                    style="width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 11px 14px; background: ${isSelected ? '#FAF7F2' : '#FFFFFF'}; border: 1.5px solid ${isSelected ? '#9E7D4B' : 'rgba(18,18,20,0.1)'}; border-radius: 14px; text-align: left; cursor: pointer;">
                     <div>
                         <div style="font-size: 13.5px; font-weight: 700; color: #121214;">${esc(a.full_name || a.email || 'Alumno')}</div>
                         <div style="font-size: 11.5px; color: #71717A;">${esc(a.email || '')}</div>
                     </div>
                     <div style="display: flex; align-items: center; gap: 8px;">
-                        ${isActive ? '<span class="pill pill-champagne" style="font-size: 10px; padding: 2px 8px;">Activo</span>' : ''}
-                        <span style="font-size: 12px; font-weight: 700; color: #121214;">Asignar →</span>
+                        ${isSelected ? '<span class="pill pill-champagne" style="font-size: 10px; padding: 2px 9px; font-weight: 800;">✓ Seleccionado</span>' : '<span style="font-size: 11.5px; color: #71717A;">Elegir</span>'}
                     </div>
                 </button>
             `;
         }).join('');
 
         listEl.querySelectorAll('.ct-assign-ath-btn').forEach(btn => {
-            btn.addEventListener('click', async () => {
-                const athId = btn.getAttribute('data-ath-id');
-                const ath = athletes.find(x => x.id === athId);
-                if (!state.assignTarget || !athId) return;
-                const { domain, tplId, title } = state.assignTarget;
-                if (domain === 'nutrition') {
-                    CoachNutritionTemplatesManager.applyTemplateToAthlete(tplId, athId);
-                } else {
-                    await CoachRoutineTemplatesManager.applyTemplateDirectlyToAthlete(tplId, athId);
-                }
-                window.closeCoachTemplateAssignSheet();
-                if (typeof showSensToast === 'function') {
-                    showSensToast(`✓ "${title}" asignada a ${ath?.full_name || 'alumno'}.`, 'champagne');
-                }
+            btn.addEventListener('click', () => {
+                state.selectedAssignAthleteId = btn.getAttribute('data-ath-id');
+                renderAssignAthletesList(document.getElementById('ctAssignAthleteSearch')?.value || '');
             });
         });
     }
 
+    function bindAssignSheetControls() {
+        if (state.assignBound) return;
+        const searchInp = document.getElementById('ctAssignAthleteSearch');
+        const startInp = document.getElementById('ctAssignStartDate');
+        const endInp = document.getElementById('ctAssignEndDate');
+        const confirmBtn = document.getElementById('btnCtAssignConfirm');
+
+        if (searchInp) {
+            searchInp.addEventListener('input', () => renderAssignAthletesList(searchInp.value));
+        }
+
+        document.querySelectorAll('#ctAssignDurationPills .ct-pill-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                document.querySelectorAll('#ctAssignDurationPills .ct-pill-btn').forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
+                const weeks = parseInt(btn.getAttribute('data-weeks'), 10) || 4;
+                if (startInp && endInp) {
+                    const sVal = startInp.value || fmtLocalIso(new Date());
+                    endInp.value = addDaysToIso(sVal, (weeks * 7) - 1);
+                }
+            });
+        });
+
+        document.querySelectorAll('#ctAssignModePills .ct-pill-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                document.querySelectorAll('#ctAssignModePills .ct-pill-btn').forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
+                state.assignMode = btn.getAttribute('data-mode') || 'overwrite';
+            });
+        });
+
+        if (confirmBtn) {
+            confirmBtn.addEventListener('click', async () => {
+                if (!state.assignTarget) return;
+                const athId = state.selectedAssignAthleteId || (typeof AppState !== 'undefined' && AppState.activeAthleteId) || 'mock_vip';
+                const ath = getRosterAthletes().find(x => x.id === athId);
+                const { domain, tplId, title } = state.assignTarget;
+
+                if (domain === 'nutrition') {
+                    CoachNutritionTemplatesManager.applyTemplateToAthlete(tplId, athId);
+                } else {
+                    const startDate = startInp?.value || fmtLocalIso(new Date());
+                    const endDate = endInp?.value || addDaysToIso(startDate, 27);
+                    const mode = state.assignMode || 'overwrite';
+                    await CoachRoutineTemplatesManager.applyTemplateDirectlyToAthlete(tplId, athId, { startDate, endDate, mode });
+                }
+
+                window.closeCoachTemplateAssignSheet();
+                if (typeof showSensToast === 'function') {
+                    showSensToast(`✓ "${title}" aplicada a ${ath?.full_name || 'alumno'}.`, 'champagne');
+                }
+            });
+        }
+        state.assignBound = true;
+    }
+
     window.openCoachTemplateAssignSheet = function (domain, tplId) {
+        bindAssignSheetControls();
         const sheet = document.getElementById('coachTemplateAssignSheet');
         const backdrop = document.getElementById('coachTemplateAssignBackdrop');
         const subEl = document.getElementById('ctAssignSubtitle');
         const searchInp = document.getElementById('ctAssignAthleteSearch');
+        const dateBox = document.getElementById('ctAssignDateRangeBox');
+        const startInp = document.getElementById('ctAssignStartDate');
+        const endInp = document.getElementById('ctAssignEndDate');
         if (!sheet || !backdrop) return;
 
         const tpl = domain === 'nutrition'
@@ -30952,12 +31107,24 @@ window.attachSensDragReorder = function (containerEl, itemSelector, handleSelect
         if (!tpl) return;
 
         state.assignTarget = { domain, tplId, title: tpl.title };
-        if (subEl) subEl.textContent = `Seleccioná el alumno para asignarle "${tpl.title}".`;
-        if (searchInp) searchInp.value = '';
-        if (!state.assignBound && searchInp) {
-            searchInp.addEventListener('input', () => renderAssignAthletesList(searchInp.value));
-            state.assignBound = true;
+        state.selectedAssignAthleteId = (typeof AppState !== 'undefined' && AppState.activeAthleteId) || (typeof getActiveAthleteId === 'function' ? getActiveAthleteId() : null) || 'mock_vip';
+        state.assignMode = 'overwrite';
+
+        if (dateBox) dateBox.style.display = domain === 'nutrition' ? 'none' : 'block';
+        if (startInp && endInp) {
+            const todayIso = fmtLocalIso(new Date());
+            startInp.value = todayIso;
+            endInp.value = addDaysToIso(todayIso, 27);
         }
+        document.querySelectorAll('#ctAssignDurationPills .ct-pill-btn').forEach(b => b.classList.toggle('active', b.getAttribute('data-weeks') === '4'));
+        document.querySelectorAll('#ctAssignModePills .ct-pill-btn').forEach(b => b.classList.toggle('active', b.getAttribute('data-mode') === 'overwrite'));
+
+        if (subEl) {
+            subEl.textContent = domain === 'nutrition'
+                ? `Elegí el alumno para aplicar "${tpl.title}".`
+                : `Elegí vigencia y alumno para aplicar "${tpl.title}".`;
+        }
+        if (searchInp) searchInp.value = '';
         renderAssignAthletesList('');
         backdrop.style.display = 'block';
         sheet.style.display = 'flex';
@@ -31048,10 +31215,14 @@ window.attachSensDragReorder = function (containerEl, itemSelector, handleSelect
                     </div>
                     ${metaHtml}
                     <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding-top: 8px; border-top: 1px solid rgba(18,18,20,0.06);">
-                        <div style="display: flex; gap: 6px;">
+                        <div style="display: flex; gap: 6px; flex-wrap: wrap;">
                             <button type="button" class="btn-tpl-card-edit" data-domain="${tpl._domain}" data-tpl-id="${esc(tpl.id)}"
                                 style="background: #FFFFFF; color: #121214; border: 1px solid rgba(18,18,20,0.14); border-radius: 999px; padding: 6px 11px; font-size: 11.5px; font-weight: 700; cursor: pointer;">
                                 Editar
+                            </button>
+                            <button type="button" class="btn-tpl-card-dup" data-domain="${tpl._domain}" data-tpl-id="${esc(tpl.id)}"
+                                style="background: #FFFFFF; color: #121214; border: 1px solid rgba(18,18,20,0.14); border-radius: 999px; padding: 6px 11px; font-size: 11.5px; font-weight: 700; cursor: pointer;">
+                                Duplicar
                             </button>
                             <button type="button" class="btn-tpl-card-delete" data-domain="${tpl._domain}" data-tpl-id="${esc(tpl.id)}"
                                 style="background: #FFFFFF; color: #B91C1C; border: 1px solid rgba(185,28,28,0.22); border-radius: 999px; padding: 6px 10px; font-size: 11.5px; font-weight: 700; cursor: pointer;">
@@ -31059,13 +31230,9 @@ window.attachSensDragReorder = function (containerEl, itemSelector, handleSelect
                             </button>
                         </div>
                         <div style="display: flex; gap: 6px;">
-                            <button type="button" class="btn-tpl-card-apply" data-domain="${tpl._domain}" data-tpl-id="${esc(tpl.id)}"
-                                style="background: #FAF7F2; color: #705B3E; border: 1px solid #E5CBA7; border-radius: 999px; padding: 6px 12px; font-size: 11.5px; font-weight: 700; cursor: pointer;">
-                                Cargar
-                            </button>
                             <button type="button" class="btn-tpl-card-assign" data-domain="${tpl._domain}" data-tpl-id="${esc(tpl.id)}"
-                                style="background: #121214; color: #FAF9F6; border: none; border-radius: 999px; padding: 6px 13px; font-size: 11.5px; font-weight: 700; cursor: pointer;">
-                                Asignar
+                                style="background: #121214; color: #FAF9F6; border: none; border-radius: 999px; padding: 6px 14px; font-size: 11.5px; font-weight: 700; cursor: pointer;">
+                                Aplicar →
                             </button>
                         </div>
                     </div>
@@ -31076,6 +31243,15 @@ window.attachSensDragReorder = function (containerEl, itemSelector, handleSelect
         grid.querySelectorAll('.btn-tpl-card-edit').forEach(btn => {
             btn.addEventListener('click', () => {
                 window.openCoachTemplateSheet(btn.getAttribute('data-domain'), btn.getAttribute('data-tpl-id'));
+            });
+        });
+
+        grid.querySelectorAll('.btn-tpl-card-dup').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const domain = btn.getAttribute('data-domain');
+                const tplId = btn.getAttribute('data-tpl-id');
+                if (domain === 'nutrition') CoachNutritionTemplatesManager.duplicateTemplate(tplId);
+                else CoachRoutineTemplatesManager.duplicateTemplate(tplId);
             });
         });
 
@@ -32639,7 +32815,7 @@ window.enableHorizontalDragScroll = function(el) {
 const CoachWorkoutsMaster = {
     activeAthleteId: null,
     currentStep: 1,
-    activeVision: 'wizard', // 'wizard' | 'month' | 'matrix'
+    activeVision: 'month', // 'month' (Principal) | 'wizard' | 'matrix'
     calendarMonth: new Date().getMonth(),
     calendarYear: new Date().getFullYear(),
     selectedCalendarDateStr: null,
@@ -34996,40 +35172,55 @@ const CoachWorkoutsMaster = {
 
         listEl.innerHTML = html;
 
+        const scheduleMonthAutoSave = () => {
+            clearTimeout(this._monthAutoSaveTimer);
+            this._monthAutoSaveTimer = setTimeout(() => {
+                if (typeof this.saveActiveMonthDayEdits === 'function') {
+                    this.saveActiveMonthDayEdits(false);
+                }
+            }, 350);
+        };
+
         listEl.querySelectorAll('.month-inp-sets').forEach(inp => {
             inp.addEventListener('change', () => {
                 const idx = parseInt(inp.getAttribute('data-idx'), 10);
                 if (session.exercises[idx]) session.exercises[idx].sets = parseInt(inp.value, 10) || 3;
+                scheduleMonthAutoSave();
             });
         });
         listEl.querySelectorAll('.month-inp-reps').forEach(inp => {
             inp.addEventListener('change', () => {
                 const idx = parseInt(inp.getAttribute('data-idx'), 10);
                 if (session.exercises[idx]) session.exercises[idx].reps = inp.value.trim() || '10-12';
+                scheduleMonthAutoSave();
             });
         });
         listEl.querySelectorAll('.month-inp-weight').forEach(inp => {
             inp.addEventListener('change', () => {
                 const idx = parseInt(inp.getAttribute('data-idx'), 10);
                 if (session.exercises[idx]) session.exercises[idx].defaultWeight = parseFloat(inp.value) || 0;
+                scheduleMonthAutoSave();
             });
         });
         listEl.querySelectorAll('.month-inp-rir').forEach(inp => {
             inp.addEventListener('change', () => {
                 const idx = parseInt(inp.getAttribute('data-idx'), 10);
                 if (session.exercises[idx]) session.exercises[idx].rir = parseFloat(inp.value) || 2;
+                scheduleMonthAutoSave();
             });
         });
         listEl.querySelectorAll('.month-inp-rest').forEach(inp => {
             inp.addEventListener('change', () => {
                 const idx = parseInt(inp.getAttribute('data-idx'), 10);
                 if (session.exercises[idx]) session.exercises[idx].rest = parseInt(inp.value, 10) || 75;
+                scheduleMonthAutoSave();
             });
         });
         listEl.querySelectorAll('.month-inp-notes').forEach(inp => {
             inp.addEventListener('input', () => {
                 const idx = parseInt(inp.getAttribute('data-idx'), 10);
                 if (session.exercises[idx]) session.exercises[idx].notes = inp.value;
+                scheduleMonthAutoSave();
             });
         });
 

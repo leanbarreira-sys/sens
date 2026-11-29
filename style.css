@@ -39637,7 +39637,8 @@ body.in-portal #coachHubView .coach-domain-switch-btn.active {
     }
 }
 
-#coachTemplateEditorSheet .ct-pill-btn {
+#coachTemplateEditorSheet .ct-pill-btn,
+#coachTemplateAssignSheet .ct-pill-btn {
     background: #FFFFFF;
     border: 1px solid rgba(18, 18, 20, 0.12);
     color: #575659;
@@ -39649,7 +39650,8 @@ body.in-portal #coachHubView .coach-domain-switch-btn.active {
     white-space: nowrap;
 }
 
-#coachTemplateEditorSheet .ct-pill-btn.active {
+#coachTemplateEditorSheet .ct-pill-btn.active,
+#coachTemplateAssignSheet .ct-pill-btn.active {
     background: #FAF7F2;
     border-color: #E5CBA7;
     color: #705B3E;

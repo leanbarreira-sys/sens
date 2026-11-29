@@ -136,12 +136,12 @@
         href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap">
 
     <!-- Estilos -->
-    <link rel="stylesheet" href="style.css?v=128.0">
+    <link rel="stylesheet" href="style.css?v=129.0">
     <script>
         (function () {
             try {
-                if (localStorage.getItem('sens_sw_cache_ver') !== '258.0') {
-                    localStorage.setItem('sens_sw_cache_ver', '258.0');
+                if (localStorage.getItem('sens_sw_cache_ver') !== '259.0') {
+                    localStorage.setItem('sens_sw_cache_ver', '259.0');
                     if ('caches' in window) {
                         caches.keys().then(function (names) {
                             return Promise.all(names.map(function (n) { return caches.delete(n); }));
@@ -5221,15 +5221,12 @@
                                     </p>
                                 </div>
                                 <div class="coach-workouts-header-actions">
-                                    <button type="button" class="btn btn-primary btn-sm coach-workouts-btn-auto"
-                                        id="btnQuickAssignStarterRoutine"
-                                        onclick="window.applyCoachInstantWorkoutPlan && window.applyCoachInstantWorkoutPlan()">
-                                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                                            <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
-                                        </svg>
-                                        <span>Auto-Asignar 3 Días</span>
+                                    <button type="button" class="btn btn-outline btn-sm coach-workouts-btn-auto"
+                                        id="btnCoachWorkoutsCreateTemplate"
+                                        onclick="window.openCoachTemplateSheet && window.openCoachTemplateSheet('workout', null)">
+                                        <span>+ Nueva plantilla</span>
                                     </button>
-                                    <button type="button" class="btn btn-outline btn-sm coach-workouts-btn-templates" id="btnOpenCoachTemplatesModal">
+                                    <button type="button" class="btn btn-primary btn-sm coach-workouts-btn-templates" id="btnOpenCoachTemplatesModal">
                                         <svg width="13" height="13" viewBox="0 0 24 24" fill="none"
                                             stroke="currentColor" stroke-width="2">
                                             <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
@@ -5237,22 +5234,14 @@
                                             <line x1="16" y1="13" x2="8" y2="13" />
                                             <line x1="16" y1="17" x2="8" y2="17" />
                                         </svg>
-                                        <span>Plantillas</span>
+                                        <span>Aplicar plantilla</span>
                                     </button>
                                 </div>
                             </div>
 
-                            <!-- Toggle Superior: Creación Masiva Paso a Paso vs Visión Mensual vs Visión por Músculo (3 Tabs 100% responsive) -->
+                            <!-- Toggle Superior: Calendario (Principal) vs Plan Semanal vs Músculos -->
                             <div class="coach-vision-toggle-strip">
-                                <button type="button" class="coach-vision-tab-btn active"
-                                    id="btnToggleCoachWorkoutsWizard" data-target="wizard">
-                                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                                        stroke-width="2.5">
-                                        <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
-                                    </svg>
-                                    <span>Semanal</span>
-                                </button>
-                                <button type="button" class="coach-vision-tab-btn" id="btnToggleCoachWorkoutsMonth"
+                                <button type="button" class="coach-vision-tab-btn active" id="btnToggleCoachWorkoutsMonth"
                                     data-target="month">
                                     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                                         stroke-width="2">
@@ -5261,7 +5250,15 @@
                                         <line x1="8" y1="2" x2="8" y2="6" />
                                         <line x1="3" y1="10" x2="21" y2="10" />
                                     </svg>
-                                    <span>Mensual</span>
+                                    <span>Calendario</span>
+                                </button>
+                                <button type="button" class="coach-vision-tab-btn"
+                                    id="btnToggleCoachWorkoutsWizard" data-target="wizard">
+                                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                        stroke-width="2.5">
+                                        <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
+                                    </svg>
+                                    <span>Plan Semanal</span>
                                 </button>
                                 <button type="button" class="coach-vision-tab-btn" id="btnToggleCoachWorkoutsMatrix"
                                     data-target="matrix">
@@ -5279,9 +5276,9 @@
 
 
                         <!-- =============================================================
-                             VISTA 1: WIZARD MASIVO PASO A PASO (4 PASOS)
+                             VISTA 1: WIZARD MASIVO PASO A PASO (OPCIONAL)
                              ============================================================= -->
-                        <div id="coachWorkoutsWizardView">
+                        <div id="coachWorkoutsWizardView" style="display: none;">
 
                             <!-- Barra Indicadora de Pasos -->
                             <div class="wizard-stepper-bar">
@@ -5603,7 +5600,7 @@
                         <!-- =============================================================
                              VISTA 2: VISIÓN MENSUAL (CALENDARIO MENSUAL INTERACTIVO)
                              ============================================================= -->
-                        <div id="coachWorkoutsMonthView" style="display: none;">
+                        <div id="coachWorkoutsMonthView" style="display: block;">
                             <div
                                 style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px;">
                                 <div>
@@ -9281,16 +9278,46 @@
             <button type="button" class="sens-modal-close-btn" aria-label="Cerrar"
                 onclick="window.closeCoachTemplateAssignSheet && window.closeCoachTemplateAssignSheet();">✕</button>
         </div>
-        <div class="coach-ex-sheet-body" style="padding-bottom: 20px;">
-            <p id="ctAssignSubtitle" style="margin: 0 0 10px 0; font-size: 12.5px; color: #71717A;"></p>
+        <div class="coach-ex-sheet-body" style="padding-bottom: 16px;">
+            <p id="ctAssignSubtitle" style="margin: 0 0 12px 0; font-size: 12.5px; color: #71717A;"></p>
+
+            <div id="ctAssignDateRangeBox" style="background: #FAF9F6; border: 1px solid rgba(18,18,20,0.08); border-radius: 14px; padding: 12px; margin-bottom: 12px;">
+                <div style="font-size: 12px; font-weight: 800; color: #121214; margin-bottom: 8px;">Vigencia de la planificación</div>
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px;">
+                    <div>
+                        <label class="input-label" for="ctAssignStartDate" style="color: #575659; font-weight: 600;">Empieza</label>
+                        <input type="date" id="ctAssignStartDate" class="input-control" style="margin-bottom: 0; background: #FFFFFF; border: 1px solid rgba(18,18,20,0.14);">
+                    </div>
+                    <div>
+                        <label class="input-label" for="ctAssignEndDate" style="color: #575659; font-weight: 600;">Termina</label>
+                        <input type="date" id="ctAssignEndDate" class="input-control" style="margin-bottom: 0; background: #FFFFFF; border: 1px solid rgba(18,18,20,0.14);">
+                    </div>
+                </div>
+                <div class="coach-horizontal-pills" id="ctAssignDurationPills" style="gap: 6px; margin-bottom: 8px;">
+                    <button type="button" class="ct-pill-btn" data-weeks="2">2 sem</button>
+                    <button type="button" class="ct-pill-btn active" data-weeks="4">4 sem</button>
+                    <button type="button" class="ct-pill-btn" data-weeks="8">8 sem</button>
+                    <button type="button" class="ct-pill-btn" data-weeks="12">12 sem</button>
+                </div>
+                <div class="coach-horizontal-pills" id="ctAssignModePills" style="gap: 6px;">
+                    <button type="button" class="ct-pill-btn active" data-mode="overwrite">Reemplazar rango</button>
+                    <button type="button" class="ct-pill-btn" data-mode="fill_empty">Solo días libres</button>
+                </div>
+            </div>
+
+            <div style="font-size: 12px; font-weight: 800; color: #121214; margin-bottom: 6px;">Alumno destino</div>
             <input type="text" id="ctAssignAthleteSearch" class="input-control" placeholder="Buscar alumno por nombre..."
                 style="margin-bottom: 10px; background: #FFFFFF; color: #121214; border: 1px solid rgba(18,18,20,0.14); border-radius: 999px;">
             <div id="ctAssignAthleteList" style="display: flex; flex-direction: column; gap: 8px;"></div>
         </div>
+        <div class="coach-ex-sheet-footer" style="border-top: 1px solid rgba(18,18,20,0.08); background: #FAF9F6;">
+            <button type="button" class="coach-ex-btn-cancel" onclick="window.closeCoachTemplateAssignSheet && window.closeCoachTemplateAssignSheet();">Cancelar</button>
+            <button type="button" class="coach-ex-btn-save" id="btnCtAssignConfirm">Aplicar planificación</button>
+        </div>
     </div>
 
     <!-- Script Principal de la Aplicación -->
-    <script defer src="app.js?v=172.0"></script>
+    <script defer src="app.js?v=173.0"></script>
 
     <!-- Salvaguarda Crítica de Cero Pantalla Negra: Garantiza que heroSkeleton nunca quede visible -->
     <script>
