@@ -3801,6 +3801,12 @@ async function loadProfileFromSupabase(userId) {
                 }
                 if (data.prescribed_workouts && typeof data.prescribed_workouts === 'object') {
                     localStorage.setItem(`sens_prescribed_workouts_${userId}`, JSON.stringify(data.prescribed_workouts));
+                    const d = AppState.selectedDate || new Date();
+                    if (typeof renderDynamicWeekStrip === 'function') renderDynamicWeekStrip();
+                    if (typeof renderWorkoutDaysNav === 'function') renderWorkoutDaysNav();
+                    if (typeof renderWorkoutDay === 'function') renderWorkoutDay(AppState.currentDay || 'day1');
+                    if (typeof updateDynamicTrainingCard === 'function') updateDynamicTrainingCard(d);
+                    if (typeof syncAllStreakAndPillTelemetry === 'function') syncAllStreakAndPillTelemetry(d);
                 }
                 if (data.prescribed_nutrition && typeof data.prescribed_nutrition === 'object') {
                     localStorage.setItem(`sens_prescribed_nutrition_${userId}`, JSON.stringify(data.prescribed_nutrition));
@@ -16715,9 +16721,10 @@ async function refreshAthletePrescribedWorkouts() {
         if (!uid || String(uid).startsWith('mock_')) return false;
         const { data, error } = await supabaseClient.from('profiles').select('prescribed_workouts').eq('id', uid).maybeSingle();
         if (error || !data || !data.prescribed_workouts || typeof data.prescribed_workouts !== 'object') return false;
-        const prev = JSON.stringify(AppState.profile?.prescribed_workouts || {});
+        const prev = localStorage.getItem(`sens_prescribed_workouts_${uid}`) || JSON.stringify(AppState.profile?.prescribed_workouts || {});
         const next = JSON.stringify(data.prescribed_workouts);
-        if (prev === next) return false;
+        if (prev === next && AppState._lastRenderedWorkoutsHash === next) return false;
+        AppState._lastRenderedWorkoutsHash = next;
         if (AppState.profile) AppState.profile.prescribed_workouts = data.prescribed_workouts;
         localStorage.setItem(`sens_prescribed_workouts_${uid}`, next);
         try { localStorage.setItem('sens_active_profile', JSON.stringify(AppState.profile)); } catch (_) {}
