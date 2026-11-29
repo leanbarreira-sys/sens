@@ -7174,33 +7174,27 @@ function athleteHasAssignedRoutine(athId) {
     }
 
     const isAutoStarterPlan = (pw) => {
-        if (!pw || typeof pw !== 'object') return false;
-        if (pw.is_auto_starter) return true;
-        const d1 = pw.day1;
-        const d3 = pw.day3;
-        if (d1 && (d1.title?.includes('Empuje') || d1.title?.includes('Postura') || d1.title?.includes('Tren Superior'))) return true;
-        if (d3 && (d3.title?.includes('Tracción') || d3.title?.includes('Cadena Posterior'))) return true;
+        return Boolean(pw && typeof pw === 'object' && pw.is_auto_starter === true);
+    };
+
+    const hasCoachPlanData = (pw) => {
+        if (!pw || typeof pw !== 'object' || isAutoStarterPlan(pw)) return false;
+        if (pw.updated_at || pw.last_mass_update) return true;
+        if (Object.values(pw).some(day => day && Array.isArray(day.exercises) && day.exercises.length > 0)) return true;
+        if (pw.calendar_schedule && typeof pw.calendar_schedule === 'object') {
+            if (Object.values(pw.calendar_schedule).some(s => s && Array.isArray(s.exercises) && s.exercises.length > 0)) return true;
+        }
         return false;
     };
 
     // 1. Revisar en AppState.profile.prescribed_workouts (descargado de Supabase para el alumno activo)
     const profileWorkouts = AppState.profile?.prescribed_workouts;
-    if (profileWorkouts && typeof profileWorkouts === 'object' && !isAutoStarterPlan(profileWorkouts)) {
-        const hasExercises = Object.values(profileWorkouts).some(
-            day => day && Array.isArray(day.exercises) && day.exercises.length > 0
-        );
-        if (hasExercises) return true;
-    }
+    if (hasCoachPlanData(profileWorkouts)) return true;
 
     // 2. Si está en cache de atletas de Coach OS
     if (window.__coachAthletesCache && Array.isArray(window.__coachAthletesCache)) {
         const cached = window.__coachAthletesCache.find(a => a.id === athId || (a.email && a.email.toLowerCase() === String(athId).toLowerCase()));
-        if (cached && cached.prescribed_workouts && typeof cached.prescribed_workouts === 'object' && !isAutoStarterPlan(cached.prescribed_workouts)) {
-            const hasExercises = Object.values(cached.prescribed_workouts).some(
-                day => day && Array.isArray(day.exercises) && day.exercises.length > 0
-            );
-            if (hasExercises) return true;
-        }
+        if (cached && hasCoachPlanData(cached.prescribed_workouts)) return true;
     }
 
     // 3. Revisar en localStorage (cache offline)
@@ -7208,12 +7202,7 @@ function athleteHasAssignedRoutine(athId) {
     if (raw) {
         try {
             const data = JSON.parse(raw);
-            if (!isAutoStarterPlan(data)) {
-                const hasExercises = Object.values(data).some(
-                    day => day && Array.isArray(day.exercises) && day.exercises.length > 0
-                );
-                if (hasExercises) return true;
-            }
+            if (hasCoachPlanData(data)) return true;
         } catch (e) {}
     }
 
@@ -16737,20 +16726,24 @@ function getCoachAthleteWorkoutData(athId) {
         return Boolean(pw && typeof pw === 'object' && pw.is_auto_starter === true);
     };
 
+    const hasValidPlanStructure = (pw) => {
+        if (!pw || typeof pw !== 'object' || isAutoStarter(pw) || Object.keys(pw).length === 0) return false;
+        if (pw.updated_at || pw.last_mass_update) return true;
+        if (pw.calendar_schedule && typeof pw.calendar_schedule === 'object' && Object.keys(pw.calendar_schedule).length > 0) return true;
+        return Object.values(pw).some(d => d && Array.isArray(d.exercises) && d.exercises.length > 0);
+    };
+
     // 1. Revisar primero en localStorage (fuente de verdad inmediata y sin lag de red)
     const rawLocal = localStorage.getItem(`sens_prescribed_workouts_${athId}`);
     if (rawLocal) {
         try {
             const parsed = JSON.parse(rawLocal);
-            if (parsed && typeof parsed === 'object' && !isAutoStarter(parsed) && Object.keys(parsed).length > 0) {
-                const hasEx = Object.values(parsed).some(d => d && Array.isArray(d.exercises) && d.exercises.length > 0);
-                if (hasEx) {
-                    if (window.__coachAthletesCache && Array.isArray(window.__coachAthletesCache)) {
-                        const cached = window.__coachAthletesCache.find(a => a.id === athId);
-                        if (cached) cached.prescribed_workouts = parsed;
-                    }
-                    return sanitizeWorkoutDataWithMasterExercises(parsed, athId);
+            if (hasValidPlanStructure(parsed)) {
+                if (window.__coachAthletesCache && Array.isArray(window.__coachAthletesCache)) {
+                    const cached = window.__coachAthletesCache.find(a => a.id === athId);
+                    if (cached) cached.prescribed_workouts = parsed;
                 }
+                return sanitizeWorkoutDataWithMasterExercises(parsed, athId);
             }
         } catch (e) {}
     }
@@ -16759,12 +16752,9 @@ function getCoachAthleteWorkoutData(athId) {
     if (AppState.profile && AppState.profile.prescribed_workouts && typeof AppState.profile.prescribed_workouts === 'object') {
         if (!isCurrentUserAdmin() || AppState.profile.id === athId) {
             const pw = AppState.profile.prescribed_workouts;
-            if (Object.keys(pw).length > 0 && !isAutoStarter(pw)) {
-                const hasEx = Object.values(pw).some(d => d && Array.isArray(d.exercises) && d.exercises.length > 0);
-                if (hasEx) {
-                    try { localStorage.setItem(`sens_prescribed_workouts_${athId}`, JSON.stringify(pw)); } catch (_) {}
-                    return sanitizeWorkoutDataWithMasterExercises(pw, athId);
-                }
+            if (hasValidPlanStructure(pw)) {
+                try { localStorage.setItem(`sens_prescribed_workouts_${athId}`, JSON.stringify(pw)); } catch (_) {}
+                return sanitizeWorkoutDataWithMasterExercises(pw, athId);
             }
         }
     }
@@ -16772,15 +16762,10 @@ function getCoachAthleteWorkoutData(athId) {
     // 3. Si está en cache de atletas de Coach OS
     if (window.__coachAthletesCache && Array.isArray(window.__coachAthletesCache)) {
         const cached = window.__coachAthletesCache.find(a => a.id === athId);
-        if (cached && cached.prescribed_workouts && typeof cached.prescribed_workouts === 'object' && !isAutoStarter(cached.prescribed_workouts)) {
+        if (cached && hasValidPlanStructure(cached.prescribed_workouts)) {
             const cp = cached.prescribed_workouts;
-            if (Object.keys(cp).length > 0) {
-                const hasEx = Object.values(cp).some(d => d && Array.isArray(d.exercises) && d.exercises.length > 0);
-                if (hasEx) {
-                    try { localStorage.setItem(`sens_prescribed_workouts_${athId}`, JSON.stringify(cp)); } catch (_) {}
-                    return sanitizeWorkoutDataWithMasterExercises(cp, athId);
-                }
-            }
+            try { localStorage.setItem(`sens_prescribed_workouts_${athId}`, JSON.stringify(cp)); } catch (_) {}
+            return sanitizeWorkoutDataWithMasterExercises(cp, athId);
         }
     }
 
@@ -31792,7 +31777,7 @@ const CoachMultiDayActionsManager = {
     },
 
     populateExerciseSelectors() {
-        const athId = this.activeAthleteId || (typeof CoachWorkoutsMaster !== 'undefined' ? CoachWorkoutsMaster.activeAthleteId : null) || (typeof coachWorkoutState !== 'undefined' ? coachWorkoutState.activeAthleteId : null) || (typeof getActiveAthleteId === 'function' ? getActiveAthleteId() : null) || 'mock_vip';
+        const athId = this.resolveAthleteId();
         const workoutData = getCoachAthleteWorkoutData(athId) || {};
         const datedSchedule = workoutData.calendar_schedule || {};
 
@@ -32073,7 +32058,7 @@ const CoachMultiDayActionsManager = {
             return;
         }
 
-        const athId = this.activeAthleteId || (typeof CoachWorkoutsMaster !== 'undefined' ? CoachWorkoutsMaster.activeAthleteId : null) || (typeof coachWorkoutState !== 'undefined' ? coachWorkoutState.activeAthleteId : null) || (typeof getActiveAthleteId === 'function' ? getActiveAthleteId() : null) || 'mock_vip';
+        const athId = this.resolveAthleteId();
         const workoutData = getCoachAthleteWorkoutData(athId) || {};
         if (!workoutData.calendar_schedule) workoutData.calendar_schedule = {};
         const datedSchedule = workoutData.calendar_schedule;
@@ -32203,7 +32188,7 @@ const CoachMultiDayActionsManager = {
         }
         const checkedIds = checkedBoxes.map(cb => cb.value);
 
-        const athId = this.activeAthleteId || (typeof CoachWorkoutsMaster !== 'undefined' ? CoachWorkoutsMaster.activeAthleteId : null) || (typeof coachWorkoutState !== 'undefined' ? coachWorkoutState.activeAthleteId : null) || (typeof getActiveAthleteId === 'function' ? getActiveAthleteId() : null) || 'mock_vip';
+        const athId = this.resolveAthleteId();
         const workoutData = getCoachAthleteWorkoutData(athId) || {};
         if (!workoutData.calendar_schedule) workoutData.calendar_schedule = {};
         const datedSchedule = workoutData.calendar_schedule;
@@ -32289,7 +32274,7 @@ const CoachMultiDayActionsManager = {
         let catalog = (typeof EXERCISES_DB !== 'undefined' && Array.isArray(EXERCISES_DB)) ? EXERCISES_DB : [];
         const newExData = catalog.find(e => e.id === newExId) || { id: newExId, name: 'Ejercicio Sustituto' };
 
-        const athId = this.activeAthleteId || (typeof CoachWorkoutsMaster !== 'undefined' ? CoachWorkoutsMaster.activeAthleteId : null) || (typeof coachWorkoutState !== 'undefined' ? coachWorkoutState.activeAthleteId : null) || (typeof getActiveAthleteId === 'function' ? getActiveAthleteId() : null) || 'mock_vip';
+        const athId = this.resolveAthleteId();
         const workoutData = getCoachAthleteWorkoutData(athId) || {};
         if (!workoutData.calendar_schedule) workoutData.calendar_schedule = {};
         const datedSchedule = workoutData.calendar_schedule;
@@ -32362,7 +32347,7 @@ const CoachMultiDayActionsManager = {
     async executeDeleteAllSessionsInDates() {
         if (!this.selectedDates || this.selectedDates.length === 0) return;
 
-        const athId = this.activeAthleteId || (typeof CoachWorkoutsMaster !== 'undefined' ? CoachWorkoutsMaster.activeAthleteId : null) || (typeof coachWorkoutState !== 'undefined' ? coachWorkoutState.activeAthleteId : null) || (typeof getActiveAthleteId === 'function' ? getActiveAthleteId() : null) || 'mock_vip';
+        const athId = this.resolveAthleteId();
         const workoutData = getCoachAthleteWorkoutData(athId) || {};
         const datedSchedule = workoutData.calendar_schedule || {};
 
@@ -32399,7 +32384,7 @@ const CoachMultiDayActionsManager = {
 
     async executeAdjustKg() {
         const deltaKg = parseFloat(document.getElementById('multiAdjustKg')?.value) || 2.5;
-        const athId = this.activeAthleteId || (typeof CoachWorkoutsMaster !== 'undefined' ? CoachWorkoutsMaster.activeAthleteId : null) || (typeof coachWorkoutState !== 'undefined' ? coachWorkoutState.activeAthleteId : null) || (typeof getActiveAthleteId === 'function' ? getActiveAthleteId() : null) || 'mock_vip';
+        const athId = this.resolveAthleteId();
         const workoutData = getCoachAthleteWorkoutData(athId) || {};
         const datedSchedule = workoutData.calendar_schedule || {};
 
@@ -32460,7 +32445,7 @@ const CoachMultiDayActionsManager = {
 
     async executeAdjustRir() {
         const targetRir = parseFloat(document.getElementById('multiAdjustRirSelect')?.value) || 2;
-        const athId = this.activeAthleteId || (typeof CoachWorkoutsMaster !== 'undefined' ? CoachWorkoutsMaster.activeAthleteId : null) || (typeof coachWorkoutState !== 'undefined' ? coachWorkoutState.activeAthleteId : null) || (typeof getActiveAthleteId === 'function' ? getActiveAthleteId() : null) || 'mock_vip';
+        const athId = this.resolveAthleteId();
         const workoutData = getCoachAthleteWorkoutData(athId) || {};
         const datedSchedule = workoutData.calendar_schedule || {};
 
@@ -32517,24 +32502,46 @@ const CoachMultiDayActionsManager = {
         this.refreshViews();
     },
 
+    resolveAthleteId() {
+        const active = (typeof AppState !== 'undefined' && AppState.activeAthleteId) ? AppState.activeAthleteId : null;
+        if (active) {
+            this.activeAthleteId = active;
+            return active;
+        }
+        return this.activeAthleteId
+            || (typeof CoachWorkoutsMaster !== 'undefined' ? CoachWorkoutsMaster.activeAthleteId : null)
+            || (typeof coachWorkoutState !== 'undefined' ? coachWorkoutState.activeAthleteId : null)
+            || (typeof getActiveAthleteId === 'function' ? getActiveAthleteId() : null)
+            || 'mock_vip';
+    },
+
     async persistWorkoutData(workoutData) {
-        const athId = this.activeAthleteId || (typeof CoachWorkoutsMaster !== 'undefined' ? CoachWorkoutsMaster.activeAthleteId : null) || (typeof coachWorkoutState !== 'undefined' ? coachWorkoutState.activeAthleteId : null) || (typeof getActiveAthleteId === 'function' ? getActiveAthleteId() : null) || 'mock_vip';
-        if (!athId) return;
+        const athId = this.resolveAthleteId();
+        if (!athId || !workoutData || typeof workoutData !== 'object') return;
+
+        workoutData.updated_at = new Date().toISOString();
 
         try {
             localStorage.setItem(`sens_prescribed_workouts_${athId}`, JSON.stringify(workoutData));
-            localStorage.setItem('sens_prescribed_workouts', JSON.stringify(workoutData));
+            if (athId === 'mock_vip' || athId === 'mock_onl') {
+                localStorage.setItem('sens_prescribed_workouts', JSON.stringify(workoutData));
+            }
         } catch (_) {}
 
-        if (AppState.profile) {
+        if (AppState.profile && AppState.profile.id === athId) {
             AppState.profile.prescribed_workouts = workoutData;
         }
-        if (typeof WORKOUT_DAYS_DATA !== 'undefined') {
+        if (typeof WORKOUT_DAYS_DATA !== 'undefined' && (athId === 'mock_vip' || athId === 'usr-vip-001')) {
             Object.assign(WORKOUT_DAYS_DATA, workoutData);
         }
         if (window.__coachAthletesCache && Array.isArray(window.__coachAthletesCache)) {
             const cached = window.__coachAthletesCache.find(a => a.id === athId);
             if (cached) cached.prescribed_workouts = workoutData;
+        }
+
+        if (AppState.user && AppState.user.id === athId) {
+            if (typeof renderWorkoutDay === 'function') renderWorkoutDay(AppState.currentDay || 'day1');
+            if (typeof renderMonthlyCalendar === 'function') renderMonthlyCalendar();
         }
 
         if (typeof supabaseClient !== 'undefined' && supabaseClient && !athId.startsWith('mock_')) {
@@ -32557,6 +32564,8 @@ const CoachMultiDayActionsManager = {
                 CoachWorkoutsMaster.renderMonthDayDetail(CoachWorkoutsMaster.selectedCalendarDateStr);
             }
         }
+        if (typeof renderCoachDynamicWeekStrip === 'function') renderCoachDynamicWeekStrip();
+        if (typeof renderCoachAssignedExercises === 'function') renderCoachAssignedExercises();
         if (typeof CoachMatrixProgressionView !== 'undefined' && typeof CoachMatrixProgressionView.render === 'function') {
             CoachMatrixProgressionView.render();
         }
@@ -35008,13 +35017,19 @@ const CoachWorkoutsMaster = {
             });
         });
 
-        // Eliminar ejercicio ad-hoc
+        // Eliminar ejercicio ad-hoc y persistir directamente en workoutData del alumno
         listEl.querySelectorAll('.btn-delete-month-ex').forEach(btn => {
             btn.addEventListener('click', async () => {
                 const idx = parseInt(btn.getAttribute('data-idx'), 10);
                 const removedName = session.exercises[idx]?.name || 'ejercicio';
                 session.exercises.splice(idx, 1);
-                await this.saveActiveMonthDayEdits(false);
+                workoutData.calendar_schedule = workoutData.calendar_schedule || {};
+                workoutData.calendar_schedule[dateStr] = session;
+                if (typeof CoachMultiDayActionsManager !== 'undefined' && typeof CoachMultiDayActionsManager.persistWorkoutData === 'function') {
+                    await CoachMultiDayActionsManager.persistWorkoutData(workoutData);
+                } else {
+                    try { localStorage.setItem(`sens_prescribed_workouts_${athId}`, JSON.stringify(workoutData)); } catch (_) {}
+                }
                 this.renderMonthDayDetail(dateStr);
                 this.renderMonthCalendar();
                 if (typeof showSensToast === 'function') {
