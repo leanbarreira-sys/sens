@@ -15638,22 +15638,38 @@ async function updateAthletePlanType(athId, newPlanKey, specificPlanName = null)
 }
 
 function selectAthleteForPrescription(type, athId) {
-    if (type === 'nutri') {
-        const subnavBtn = document.querySelector('#coachHubSubnav [data-subtab="paneNutrition"]');
+    if (athId) {
+        if (typeof AppState !== 'undefined') AppState.activeAthleteId = athId;
+        if (typeof coachWorkoutState !== 'undefined') coachWorkoutState.activeAthleteId = athId;
+        if (typeof selectAthleteFromSheet === 'function') selectAthleteFromSheet(athId);
+    }
+
+    const targetPane = type === 'nutri' ? 'paneNutrition' : 'paneWorkouts';
+    if (typeof window.switchCoachSubTab === 'function') {
+        window.switchCoachSubTab(targetPane);
+    } else {
+        const subnavBtn = document.querySelector(`#coachHubSubnav [data-subtab="${targetPane}"]`);
         if (subnavBtn) subnavBtn.click();
+    }
+
+    if (type === 'nutri') {
         const selector = document.getElementById('coachNutritionAthleteSelector');
-        if (selector) {
-            selector.value = athId;
-            loadCoachAthleteNutrition(athId);
+        if (selector) selector.value = athId;
+        if (typeof loadCoachAthleteNutrition === 'function') loadCoachAthleteNutrition(athId);
+        if (typeof CoachNutritionMaster !== 'undefined' && typeof CoachNutritionMaster.syncActiveAthlete === 'function') {
+            CoachNutritionMaster.syncActiveAthlete(athId);
         }
     } else {
-        const subnavBtn = document.querySelector('#coachHubSubnav [data-subtab="paneWorkouts"]');
-        if (subnavBtn) subnavBtn.click();
         const selector = document.getElementById('coachWorkoutAthleteSelector');
-        if (selector) {
-            selector.value = athId;
-            loadCoachAthleteWorkouts(athId);
+        if (selector) selector.value = athId;
+        if (typeof loadCoachAthleteWorkouts === 'function') loadCoachAthleteWorkouts(athId);
+        if (typeof CoachWorkoutsMaster !== 'undefined' && typeof CoachWorkoutsMaster.syncActiveAthlete === 'function') {
+            CoachWorkoutsMaster.syncActiveAthlete(athId);
         }
+    }
+
+    if (typeof syncCoachMasterCard === 'function') {
+        syncCoachMasterCard(athId);
     }
     window.scrollTo(0, 0);
 }
