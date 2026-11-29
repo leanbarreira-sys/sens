@@ -2108,6 +2108,9 @@ function applyDatabaseAthlete(athlete) {
     AppState.profile = {
         ...athlete,
         ...localProf,
+        prescribed_workouts: (athlete.prescribed_workouts && typeof athlete.prescribed_workouts === 'object' && Object.keys(athlete.prescribed_workouts).length > 0)
+            ? athlete.prescribed_workouts
+            : localProf.prescribed_workouts,
         id: athlete.id,
         full_name: athlete.full_name || localProf.full_name || athlete.email || 'Atleta SENS',
         active_plan_name: athlete.active_plan_name || localProf.active_plan_name || 'Plan Personalizado',
@@ -4774,6 +4777,21 @@ function switchPortalView(viewId) {
         if (window.scrollY > 0) window.scrollTo(0, 0);
         if (typeof refreshAthletePrescribedWorkouts === 'function') refreshAthletePrescribedWorkouts();
         if (typeof renderDashboardData === 'function') renderDashboardData();
+        if (!window._sensVisibilityRefreshBound) {
+            window._sensVisibilityRefreshBound = true;
+            let lastRefreshTs = 0;
+            const triggerRefresh = () => {
+                if (document.visibilityState && document.visibilityState !== 'visible') return;
+                const now = Date.now();
+                if (now - lastRefreshTs < 15000) return;
+                lastRefreshTs = now;
+                if (typeof refreshAthletePrescribedWorkouts === 'function') {
+                    refreshAthletePrescribedWorkouts();
+                }
+            };
+            document.addEventListener('visibilitychange', triggerRefresh);
+            window.addEventListener('focus', triggerRefresh);
+        }
     } else if (window.scrollY > 80) {
         window.scrollTo(0, 0);
     }
@@ -34028,11 +34046,12 @@ const CoachWorkoutsMaster = {
     },
 
     async executeSaveAndPublishMassRoutine() {
-        const athId = this.activeAthleteId || coachWorkoutState.activeAthleteId;
+        const athId = (typeof AppState !== 'undefined' && AppState.activeAthleteId) || this.activeAthleteId || coachWorkoutState.activeAthleteId;
         if (!athId) {
             if (typeof showSensToast === 'function') showSensToast('Seleccioná un alumno antes de publicar la rutina.', 'warning');
             return;
         }
+        this.activeAthleteId = athId;
 
         const selectedDays = this.daysConfig.filter(d => d.selected);
         const totalWeeks = this.replicateWeeks || 4;
@@ -34047,7 +34066,7 @@ const CoachWorkoutsMaster = {
                 if (draft && draft.exercises && draft.exercises.length > 0) {
                     const scheduledDate = new Date(day.dateObj);
                     scheduledDate.setDate(scheduledDate.getDate() + (w * 7));
-                    const schDateStr = scheduledDate.toISOString().split('T')[0];
+                    const schDateStr = typeof getFormattedDateKey === 'function' ? getFormattedDateKey(scheduledDate) : scheduledDate.toISOString().split('T')[0];
 
                     const existing = calendarDatedWorkouts[schDateStr];
                     if (existing && Array.isArray(existing.exercises) && existing.exercises.length > 0) {
@@ -34146,16 +34165,19 @@ const CoachWorkoutsMaster = {
         const selectedDays = this.daysConfig.filter(d => d.selected);
         const hasOverload = document.getElementById('wizardCheckOverload')?.checked !== false;
         const totalWeeks = this.replicateWeeks || 4;
+        const resolvedAthId = (typeof AppState !== 'undefined' && AppState.activeAthleteId) || athId;
 
-        const baseWorkouts = getCoachAthleteWorkoutData(athId) || {};
+        const baseWorkouts = getCoachAthleteWorkoutData(resolvedAthId) || {};
         const calendarDatedWorkouts = baseWorkouts.calendar_schedule || {};
 
-        // Guardar plantilla semanal base
+        // Guardar plantilla semanal base (y limpiar días no seleccionados en modo overwrite)
+        const selectedDayKeys = new Set();
         selectedDays.forEach(day => {
             const draft = this.wizardDraft[day.dateStr];
             if (draft && draft.exercises && draft.exercises.length > 0) {
                 const dayIndex = day.dateObj.getDay();
                 const portalDayKey = dayIndex === 0 ? 'day7' : `day${dayIndex}`;
+                selectedDayKeys.add(portalDayKey);
                 baseWorkouts[portalDayKey] = {
                     title: `${day.dayOfWeek}: ${day.muscles.join(' + ') || 'Fuerza & Hipertrofia'}`,
                     modality: day.modality || 'presencial',
@@ -34164,6 +34186,25 @@ const CoachWorkoutsMaster = {
                 };
             }
         });
+        if (mode === 'overwrite') {
+            for (let k = 1; k <= 7; k++) {
+                const dk = `day${k}`;
+                if (!selectedDayKeys.has(dk)) {
+                    baseWorkouts[dk] = {
+                        title: 'Descanso / Recuperación',
+                        modality: 'descanso',
+                        completed: false,
+                        exercises: []
+                    };
+                }
+            }
+            const todayIsoLocal = typeof getFormattedDateKey === 'function' ? getFormattedDateKey(new Date()) : new Date().toISOString().split('T')[0];
+            Object.keys(calendarDatedWorkouts).forEach(dKey => {
+                if (dKey >= todayIsoLocal && !calendarDatedWorkouts[dKey]?.completed) {
+                    delete calendarDatedWorkouts[dKey];
+                }
+            });
+        }
 
         let overriddenCount = 0;
         let preservedCount = 0;
@@ -34179,7 +34220,7 @@ const CoachWorkoutsMaster = {
                 if (draft && draft.exercises && draft.exercises.length > 0) {
                     const scheduledDate = new Date(day.dateObj);
                     scheduledDate.setDate(scheduledDate.getDate() + (w * 7));
-                    const schDateStr = scheduledDate.toISOString().split('T')[0];
+                    const schDateStr = typeof getFormattedDateKey === 'function' ? getFormattedDateKey(scheduledDate) : scheduledDate.toISOString().split('T')[0];
 
                     const existingSession = calendarDatedWorkouts[schDateStr];
                     const hasExisting = Boolean(existingSession && Array.isArray(existingSession.exercises) && existingSession.exercises.length > 0);
