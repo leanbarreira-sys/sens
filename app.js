@@ -32957,6 +32957,10 @@ const CoachWorkoutsMaster = {
         if (this.activeVision === 'month') {
             this.renderMonthCalendar();
         }
+        if (typeof CoachWeeklyMirror !== 'undefined') {
+            CoachWeeklyMirror.init();
+            CoachWeeklyMirror.render();
+        }
     },
 
     updateMultiSelectUI() {
@@ -32987,6 +32991,9 @@ const CoachWorkoutsMaster = {
             }
         } else if (this.activeVision === 'matrix') {
             CoachMatrixProgressionView.render();
+        }
+        if (typeof CoachWeeklyMirror !== 'undefined') {
+            CoachWeeklyMirror.render();
         }
     },
 
@@ -34858,6 +34865,9 @@ const CoachWorkoutsMaster = {
     },
 
     renderMonthCalendar() {
+        if (typeof CoachWeeklyMirror !== 'undefined' && document.getElementById('coachWeeklyMirrorStrip')) {
+            CoachWeeklyMirror.render();
+        }
         const grid = document.getElementById('coachMonthGridContainer');
         const titleEl = document.getElementById('coachMonthTitleLabel');
         if (!grid) return;
@@ -35433,6 +35443,330 @@ const CoachWorkoutsMaster = {
 };
 
 window.CoachWorkoutsMaster = CoachWorkoutsMaster;
+
+const CoachWeeklyMirror = {
+    weekStart: null,
+    selectedDateStr: null,
+    _bound: false,
+
+    init() {
+        if (!this.weekStart && typeof getMonday === 'function') {
+            this.weekStart = getMonday(new Date());
+        }
+        if (!this.selectedDateStr && typeof formatDateKey === 'function') {
+            this.selectedDateStr = formatDateKey(new Date());
+        }
+        if (this._bound) return;
+        this._bound = true;
+
+        const btnPrev = document.getElementById('btnCoachWeekPrev');
+        const btnNext = document.getElementById('btnCoachWeekNext');
+        const btnToday = document.getElementById('btnCoachWeekToday');
+        const btnAddEx = document.getElementById('btnCoachWeekAddEx');
+        const btnClear = document.getElementById('btnCoachWeekClearDay');
+        const btnRepeat = document.getElementById('btnCoachWeekRepeatDay');
+        const btnSave = document.getElementById('btnCoachWeekSaveDay');
+
+        if (btnPrev) btnPrev.addEventListener('click', () => {
+            if (!this.weekStart) this.weekStart = getMonday(new Date());
+            this.weekStart.setDate(this.weekStart.getDate() - 7);
+            this.selectedDateStr = formatDateKey(this.weekStart);
+            this.render();
+        });
+        if (btnNext) btnNext.addEventListener('click', () => {
+            if (!this.weekStart) this.weekStart = getMonday(new Date());
+            this.weekStart.setDate(this.weekStart.getDate() + 7);
+            this.selectedDateStr = formatDateKey(this.weekStart);
+            this.render();
+        });
+        if (btnToday) btnToday.addEventListener('click', () => {
+            const now = new Date();
+            this.weekStart = getMonday(now);
+            this.selectedDateStr = formatDateKey(now);
+            this.render();
+        });
+        if (btnAddEx) btnAddEx.addEventListener('click', () => {
+            const athId = this.resolveAthleteId();
+            const dateStr = this.selectedDateStr || formatDateKey(new Date());
+            if (typeof CoachQuickAddManager !== 'undefined' && typeof CoachQuickAddManager.openModal === 'function') {
+                CoachQuickAddManager.openModal({
+                    dateStr,
+                    athId,
+                    onAdded: () => this.render()
+                });
+            }
+        });
+        if (btnClear) btnClear.addEventListener('click', async () => {
+            await this.clearSelectedDay();
+        });
+        if (btnRepeat) btnRepeat.addEventListener('click', async () => {
+            await this.saveSelectedDay({ repeatWeekly: true, showToastMsg: 'Día replicado en todas las semanas.' });
+        });
+        if (btnSave) btnSave.addEventListener('click', async () => {
+            await this.saveSelectedDay({ repeatWeekly: false, showToastMsg: 'Cambios del día guardados y sincronizados.' });
+        });
+
+        document.querySelectorAll('#coachWeekModalityPills .coach-week-mod-pill').forEach(pill => {
+            pill.addEventListener('click', () => {
+                document.querySelectorAll('#coachWeekModalityPills .coach-week-mod-pill').forEach(p => {
+                    p.classList.remove('active', 'pill-champagne');
+                });
+                pill.classList.add('active', 'pill-champagne');
+            });
+        });
+    },
+
+    resolveAthleteId() {
+        if (typeof CoachWorkoutsMaster !== 'undefined' && typeof CoachWorkoutsMaster.resolveAthleteId === 'function') {
+            return CoachWorkoutsMaster.resolveAthleteId();
+        }
+        return (typeof AppState !== 'undefined' && AppState.activeAthleteId) || 'mock_vip';
+    },
+
+    getDaySession(workoutData, dateObj) {
+        const dateStr = formatDateKey(dateObj);
+        const jsDay = dateObj.getDay();
+        const dayKey = 'day' + (jsDay === 0 ? 7 : jsDay);
+        let session = (workoutData && workoutData.calendar_schedule && workoutData.calendar_schedule[dateStr])
+            ? workoutData.calendar_schedule[dateStr]
+            : ((workoutData && workoutData[dayKey]) ? workoutData[dayKey] : null);
+        if (session && session.isRestDay) {
+            return { title: 'Descanso', modality: 'descanso', isRestDay: true, exercises: [] };
+        }
+        return session
+            ? { ...session, exercises: Array.isArray(session.exercises) ? session.exercises : [] }
+            : { title: (typeof getDayNameFromKey === 'function' ? getDayNameFromKey(dayKey) : dayKey), modality: null, exercises: [] };
+    },
+
+    render() {
+        if (!this.weekStart && typeof getMonday === 'function') this.weekStart = getMonday(new Date());
+        if (!this.selectedDateStr && typeof formatDateKey === 'function') this.selectedDateStr = formatDateKey(new Date());
+
+        const strip = document.getElementById('coachWeeklyMirrorStrip');
+        const rangeEl = document.getElementById('coachWeekRangeLabel');
+        if (!strip) return;
+
+        if (rangeEl && typeof getWeekRangeLabel === 'function') {
+            rangeEl.textContent = getWeekRangeLabel(this.weekStart);
+        }
+
+        const athId = this.resolveAthleteId();
+        const workoutData = (typeof getCoachAthleteWorkoutData === 'function' ? getCoachAthleteWorkoutData(athId) : {}) || {};
+        const dayNames = ['LUN', 'MAR', 'MIÉ', 'JUE', 'VIE', 'SÁB', 'DOM'];
+        const todayStart = new Date();
+        todayStart.setHours(0, 0, 0, 0);
+
+        let html = '';
+        for (let i = 0; i < 7; i++) {
+            const d = new Date(this.weekStart);
+            d.setDate(this.weekStart.getDate() + i);
+            const dStr = formatDateKey(d);
+            const isToday = isSameDay(d, new Date());
+            const isSelected = (dStr === this.selectedDateStr);
+            const session = this.getDaySession(workoutData, d);
+            const hasEx = Boolean(session && Array.isArray(session.exercises) && session.exercises.length > 0 && !session.isRestDay);
+            const exec = (typeof getAthleteWorkoutExecution === 'function') ? getAthleteWorkoutExecution(athId, d) : null;
+            const isCompleted = Boolean(exec && exec.completed);
+            const dStart = new Date(d);
+            dStart.setHours(0, 0, 0, 0);
+            const isPast = dStart < todayStart;
+
+            let badge = `<span class="sens-day-badge rest">–</span>`;
+            if (isCompleted) badge = `<span class="sens-day-badge done">✓</span>`;
+            else if (isPast && hasEx) badge = `<span class="sens-day-badge missed">✕</span>`;
+            else if (hasEx) badge = `<span class="sens-day-dot scheduled"></span>`;
+
+            html += `
+                <button type="button" class="sens-week-day-pill ${isSelected ? 'active' : ''} ${isToday ? 'is-today' : ''}" data-coach-week-date="${dStr}">
+                    <span class="sens-day-name">${dayNames[i]}</span>
+                    <span class="sens-day-hero-num">${d.getDate()}</span>
+                    <div class="sens-day-modality-indicator">${badge}</div>
+                </button>
+            `;
+        }
+        strip.innerHTML = html;
+
+        strip.querySelectorAll('[data-coach-week-date]').forEach(btn => {
+            btn.addEventListener('click', () => {
+                this.selectedDateStr = btn.getAttribute('data-coach-week-date');
+                this.render();
+            });
+        });
+
+        this.renderSelectedDayDetail(workoutData);
+    },
+
+    renderSelectedDayDetail(workoutData) {
+        const listEl = document.getElementById('coachWeekExercisesList');
+        const dateLabelEl = document.getElementById('coachWeekSelectedDateLabel');
+        const titleInput = document.getElementById('coachWeekDayTitleInput');
+        if (!listEl) return;
+
+        const dateObj = new Date((this.selectedDateStr || formatDateKey(new Date())) + 'T12:00:00');
+        const session = this.getDaySession(workoutData, dateObj);
+
+        if (dateLabelEl) {
+            const label = dateObj.toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' });
+            dateLabelEl.textContent = label.toUpperCase();
+        }
+        if (titleInput) {
+            titleInput.value = session.title || '';
+        }
+
+        const activeMod = session.modality || 'presencial';
+        document.querySelectorAll('#coachWeekModalityPills .coach-week-mod-pill').forEach(p => {
+            const match = p.getAttribute('data-modality') === activeMod;
+            p.classList.toggle('active', match);
+            p.classList.toggle('pill-champagne', match);
+        });
+
+        const exercises = Array.isArray(session.exercises) ? session.exercises : [];
+        if (exercises.length === 0) {
+            listEl.innerHTML = `
+                <div style="padding: 18px; text-align: center; border: 1px dashed rgba(18,18,20,0.16); border-radius: 14px; color: #71717A; font-size: 13px;">
+                    Día de descanso o sin ejercicios asignados. Tocá <strong>+ Agregar ejercicio</strong> o <strong>Aplicar plantilla</strong>.
+                </div>
+            `;
+            return;
+        }
+
+        listEl.innerHTML = exercises.map((ex, idx) => {
+            const sets = ex.sets ?? 3;
+            const reps = ex.reps ?? '10';
+            const weight = ex.defaultWeight ?? 0;
+            const rest = ex.rest ?? 90;
+            return `
+                <div class="coach-week-ex-row" data-ex-idx="${idx}" style="background: #F9F9FB; border: 1px solid rgba(18,18,20,0.08); border-radius: 14px; padding: 10px 12px;">
+                    <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px;">
+                        <div style="display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1;">
+                            <span class="sens-drag-handle" title="Arrastrar para reordenar" style="cursor: grab; color: #8A8A93; font-size: 16px; user-select: none; padding: 2px 4px;">☰</span>
+                            <strong style="font-size: 13.5px; color: #121214; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${escapeHTML(ex.name || 'Ejercicio')}</strong>
+                        </div>
+                        <button type="button" class="btn-coach-week-del-ex" data-ex-idx="${idx}" aria-label="Eliminar ejercicio" style="background: none; border: none; color: #B91C1C; font-size: 18px; line-height: 1; padding: 4px 8px; cursor: pointer;">×</button>
+                    </div>
+                    <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px;">
+                        <label style="font-size: 10px; color: #71717A; font-weight: 700;">SERIES
+                            <input type="number" class="cw-ex-sets" value="${sets}" min="1" style="width: 100%; font-size: 16px; padding: 6px; border-radius: 8px; border: 1px solid rgba(18,18,20,0.12); background: #fff;">
+                        </label>
+                        <label style="font-size: 10px; color: #71717A; font-weight: 700;">REPS
+                            <input type="text" class="cw-ex-reps" value="${escapeHTML(String(reps))}" style="width: 100%; font-size: 16px; padding: 6px; border-radius: 8px; border: 1px solid rgba(18,18,20,0.12); background: #fff;">
+                        </label>
+                        <label style="font-size: 10px; color: #71717A; font-weight: 700;">KG
+                            <input type="number" step="0.5" class="cw-ex-weight" value="${weight}" style="width: 100%; font-size: 16px; padding: 6px; border-radius: 8px; border: 1px solid rgba(18,18,20,0.12); background: #fff;">
+                        </label>
+                        <label style="font-size: 10px; color: #71717A; font-weight: 700;">DESC(s)
+                            <input type="number" step="5" class="cw-ex-rest" value="${rest}" style="width: 100%; font-size: 16px; padding: 6px; border-radius: 8px; border: 1px solid rgba(18,18,20,0.12); background: #fff;">
+                        </label>
+                    </div>
+                </div>
+            `;
+        }).join('');
+
+        listEl.querySelectorAll('.btn-coach-week-del-ex').forEach(btn => {
+            btn.addEventListener('click', async () => {
+                const idx = parseInt(btn.getAttribute('data-ex-idx'), 10);
+                const updated = this.collectSessionFromUI(exercises);
+                updated.exercises.splice(idx, 1);
+                if (updated.exercises.length === 0) updated.isRestDay = true;
+                await this.persistSession(updated, { showToastMsg: 'Ejercicio eliminado.' });
+            });
+        });
+
+        if (typeof window.attachSensDragReorder === 'function') {
+            window.attachSensDragReorder(listEl, '.coach-week-ex-row', '.sens-drag-handle', async (fromIdx, toIdx) => {
+                const updated = this.collectSessionFromUI(exercises);
+                const [moved] = updated.exercises.splice(fromIdx, 1);
+                if (moved) updated.exercises.splice(toIdx, 0, moved);
+                await this.persistSession(updated, { showToastMsg: 'Orden actualizado.' });
+            });
+        }
+    },
+
+    collectSessionFromUI(baseExercises = []) {
+        const titleInput = document.getElementById('coachWeekDayTitleInput');
+        const activeModBtn = document.querySelector('#coachWeekModalityPills .coach-week-mod-pill.active');
+        const rows = Array.from(document.querySelectorAll('#coachWeekExercisesList .coach-week-ex-row'));
+        const nextExercises = rows.map(row => {
+            const idx = parseInt(row.getAttribute('data-ex-idx'), 10);
+            const base = baseExercises[idx] ? { ...baseExercises[idx] } : {};
+            const setsVal = parseInt(row.querySelector('.cw-ex-sets')?.value, 10);
+            const repsVal = row.querySelector('.cw-ex-reps')?.value?.trim();
+            const weightVal = parseFloat(row.querySelector('.cw-ex-weight')?.value);
+            const restVal = parseInt(row.querySelector('.cw-ex-rest')?.value, 10);
+            return {
+                ...base,
+                sets: Number.isFinite(setsVal) && setsVal > 0 ? setsVal : (base.sets || 3),
+                reps: repsVal || base.reps || '10',
+                defaultWeight: Number.isFinite(weightVal) ? weightVal : (base.defaultWeight || 0),
+                rest: Number.isFinite(restVal) && restVal >= 0 ? restVal : (base.rest || 90)
+            };
+        });
+        return {
+            title: (titleInput && titleInput.value.trim()) || 'Sesión de Entrenamiento',
+            modality: activeModBtn ? activeModBtn.getAttribute('data-modality') : 'presencial',
+            isRestDay: nextExercises.length === 0,
+            exercises: nextExercises
+        };
+    },
+
+    async saveSelectedDay({ repeatWeekly = false, showToastMsg = '' } = {}) {
+        const athId = this.resolveAthleteId();
+        const workoutData = (typeof getCoachAthleteWorkoutData === 'function' ? getCoachAthleteWorkoutData(athId) : {}) || {};
+        const dateObj = new Date((this.selectedDateStr || formatDateKey(new Date())) + 'T12:00:00');
+        const current = this.getDaySession(workoutData, dateObj);
+        const updated = this.collectSessionFromUI(current.exercises || []);
+        await this.persistSession(updated, { repeatWeekly, showToastMsg });
+    },
+
+    async clearSelectedDay() {
+        const cleared = { title: 'Descanso', modality: 'descanso', isRestDay: true, exercises: [] };
+        await this.persistSession(cleared, { showToastMsg: 'Día marcado como descanso.' });
+    },
+
+    async persistSession(sessionObj, { repeatWeekly = false, showToastMsg = '' } = {}) {
+        const athId = this.resolveAthleteId();
+        const dateStr = this.selectedDateStr || formatDateKey(new Date());
+        const dateObj = new Date(dateStr + 'T12:00:00');
+        const jsDay = dateObj.getDay();
+        const dayKey = 'day' + (jsDay === 0 ? 7 : jsDay);
+
+        const rawData = (typeof getCoachAthleteWorkoutData === 'function' ? getCoachAthleteWorkoutData(athId) : {}) || {};
+        const workoutData = JSON.parse(JSON.stringify(rawData));
+        workoutData.calendar_schedule = workoutData.calendar_schedule || {};
+        workoutData.calendar_schedule[dateStr] = JSON.parse(JSON.stringify(sessionObj));
+        if (repeatWeekly) {
+            workoutData[dayKey] = JSON.parse(JSON.stringify(sessionObj));
+            for (let w = 1; w <= 4; w++) {
+                const future = new Date(dateObj);
+                future.setDate(dateObj.getDate() + w * 7);
+                const fStr = formatDateKey(future);
+                workoutData.calendar_schedule[fStr] = JSON.parse(JSON.stringify(sessionObj));
+            }
+        }
+        workoutData.updated_at = new Date().toISOString();
+
+        try { localStorage.setItem(`sens_prescribed_workouts_${athId}`, JSON.stringify(workoutData)); } catch (_) {}
+        if (window.__coachAthletesCache && Array.isArray(window.__coachAthletesCache)) {
+            const cached = window.__coachAthletesCache.find(a => a && a.id === athId);
+            if (cached) cached.prescribed_workouts = workoutData;
+        }
+        if (AppState && AppState.profile && AppState.profile.id === athId) {
+            AppState.profile.prescribed_workouts = workoutData;
+        }
+        if (typeof persistPrescribedWorkoutsToSupabase === 'function') {
+            await persistPrescribedWorkoutsToSupabase(athId, workoutData);
+        }
+
+        this.render();
+        if (typeof renderDynamicWeekStrip === 'function') renderDynamicWeekStrip();
+        if (typeof renderWorkoutDaysNav === 'function') renderWorkoutDaysNav();
+        if (typeof renderWorkoutDay === 'function') renderWorkoutDay(dayKey, dateStr);
+        if (showToastMsg && typeof showSensToast === 'function') {
+            showSensToast(`✓ ${showToastMsg}`, 'champagne');
+        }
+    }
+};
+window.CoachWeeklyMirror = CoachWeeklyMirror;
 
 // =============================================================================
 // VISTA 3: VISIÓN POR MÚSCULO & MATRIZ EVOLUTIVA (PLAN VS REAL)

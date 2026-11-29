@@ -140,8 +140,8 @@
     <script>
         (function () {
             try {
-                if (localStorage.getItem('sens_sw_cache_ver') !== '262.0') {
-                    localStorage.setItem('sens_sw_cache_ver', '262.0');
+                if (localStorage.getItem('sens_sw_cache_ver') !== '263.0') {
+                    localStorage.setItem('sens_sw_cache_ver', '263.0');
                     if ('caches' in window) {
                         caches.keys().then(function (names) {
                             return Promise.all(names.map(function (n) { return caches.delete(n); }));
@@ -5239,8 +5239,8 @@
                                 </div>
                             </div>
 
-                            <!-- Toggle Superior: Calendario (Principal) vs Plan Semanal vs Músculos -->
-                            <div class="coach-vision-toggle-strip">
+                            <!-- Toggle Superior oculto temporalmente: Calendario Semanal Espejo es la vista única -->
+                            <div class="coach-vision-toggle-strip" style="display: none;">
                                 <button type="button" class="coach-vision-tab-btn active" id="btnToggleCoachWorkoutsMonth"
                                     data-target="month">
                                     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -5274,6 +5274,53 @@
                             </div>
                         </div>
 
+
+                        <!-- =============================================================
+                             VISTA PRINCIPAL: CALENDARIO SEMANAL ESPEJO DEL COACH
+                             ============================================================= -->
+                        <div id="coachWeeklyMirrorView" style="display: block;">
+                            <div class="sens-calendar-sticky-wrapper" style="margin-bottom: 14px; position: static;">
+                                <div class="sens-week-nav-header" style="display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px;">
+                                    <button type="button" class="btn btn-outline btn-sm" id="btnCoachWeekPrev" aria-label="Semana anterior" style="min-height: 36px; padding: 0 10px; border-radius: 999px;">
+                                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><polyline points="15 18 9 12 15 6"/></svg>
+                                    </button>
+                                    <div style="display: flex; align-items: center; gap: 8px; flex: 1; justify-content: center;">
+                                        <span id="coachWeekRangeLabel" style="font-size: 13px; font-weight: 800; color: #121214; letter-spacing: 0.02em;">Semana actual</span>
+                                        <button type="button" class="pill pill-champagne" id="btnCoachWeekToday" style="border: none; cursor: pointer; font-size: 11px; padding: 3px 10px;">Hoy</button>
+                                    </div>
+                                    <button type="button" class="btn btn-outline btn-sm" id="btnCoachWeekNext" aria-label="Semana siguiente" style="min-height: 36px; padding: 0 10px; border-radius: 999px;">
+                                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><polyline points="9 18 15 12 9 6"/></svg>
+                                    </button>
+                                </div>
+                                <div class="sens-week-strip" id="coachWeeklyMirrorStrip" style="display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px;"></div>
+                            </div>
+
+                            <div id="coachWeeklyDayDetail" style="background: #FFFFFF; border: 1px solid rgba(18, 18, 20, 0.08); border-radius: 18px; padding: 14px; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.04);">
+                                <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px;">
+                                    <div>
+                                        <span id="coachWeekSelectedDateLabel" style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: #8A6D3B; display: block;">DÍA SELECCIONADO</span>
+                                        <input type="text" id="coachWeekDayTitleInput" placeholder="Enfoque de la sesión (ej. Fuerza Tren Inferior)" style="width: 100%; max-width: 280px; border: none; border-bottom: 1px solid rgba(18,18,20,0.12); background: transparent; font-size: 16px; font-weight: 800; color: #121214; padding: 4px 0; outline: none;">
+                                    </div>
+                                    <div id="coachWeekModalityPills" style="display: flex; gap: 6px; flex-wrap: wrap;">
+                                        <button type="button" class="pill coach-week-mod-pill" data-modality="presencial" style="cursor: pointer; border: 1px solid rgba(18,18,20,0.12); font-size: 11px;">Presencial</button>
+                                        <button type="button" class="pill coach-week-mod-pill" data-modality="online" style="cursor: pointer; border: 1px solid rgba(18,18,20,0.12); font-size: 11px;">Online</button>
+                                        <button type="button" class="pill coach-week-mod-pill" data-modality="autonomo" style="cursor: pointer; border: 1px solid rgba(18,18,20,0.12); font-size: 11px;">Autónomo</button>
+                                    </div>
+                                </div>
+
+                                <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px;">
+                                    <button type="button" class="btn btn-primary btn-sm" id="btnCoachWeekAddEx" style="min-height: 38px; border-radius: 10px; font-weight: 700;">+ Agregar ejercicio</button>
+                                    <button type="button" class="btn btn-outline btn-sm" id="btnCoachWeekRepeatDay" style="min-height: 38px; border-radius: 10px; font-weight: 600;">Repetir cada semana</button>
+                                    <button type="button" class="btn btn-outline btn-sm" id="btnCoachWeekClearDay" style="min-height: 38px; border-radius: 10px; color: #B91C1C; border-color: rgba(185,28,28,0.25);">Vaciar día</button>
+                                </div>
+
+                                <div id="coachWeekExercisesList" style="display: flex; flex-direction: column; gap: 10px;"></div>
+
+                                <div style="margin-top: 14px; display: flex; justify-content: flex-end;">
+                                    <button type="button" class="btn btn-primary" id="btnCoachWeekSaveDay" style="width: 100%; min-height: 44px; border-radius: 12px; font-weight: 800;">Guardar cambios del día</button>
+                                </div>
+                            </div>
+                        </div>
 
                         <!-- =============================================================
                              VISTA 1: WIZARD MASIVO PASO A PASO (OPCIONAL)
@@ -5598,9 +5645,9 @@
                         </div>
 
                         <!-- =============================================================
-                             VISTA 2: VISIÓN MENSUAL (CALENDARIO MENSUAL INTERACTIVO)
+                             VISTA 2: VISIÓN MENSUAL (OCULTA TEMPORALMENTE)
                              ============================================================= -->
-                        <div id="coachWorkoutsMonthView" style="display: block;">
+                        <div id="coachWorkoutsMonthView" style="display: none !important;">
                             <div
                                 style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px;">
                                 <div>
@@ -9316,7 +9363,7 @@
     </div>
 
     <!-- Script Principal de la Aplicación -->
-    <script defer src="app.js?v=176.0"></script>
+    <script defer src="app.js?v=177.0"></script>
 
     <!-- Salvaguarda Crítica de Cero Pantalla Negra: Garantiza que heroSkeleton nunca quede visible -->
     <script>
