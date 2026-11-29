@@ -6326,8 +6326,7 @@ async function processDiagnosisSubmission() {
             if (AppState.profile.daily_calorie_target) safeProfileUpdate.daily_calorie_target = AppState.profile.daily_calorie_target;
             if (AppState.profile.daily_protein_target_g) safeProfileUpdate.daily_protein_target_g = AppState.profile.daily_protein_target_g;
             if (AppState.profile.daily_water_ml) safeProfileUpdate.daily_water_ml = AppState.profile.daily_water_ml;
-            if (AppState.profile.prescribed_workouts) safeProfileUpdate.prescribed_workouts = AppState.profile.prescribed_workouts;
-            if (AppState.profile.prescribed_nutrition) safeProfileUpdate.prescribed_nutrition = AppState.profile.prescribed_nutrition;
+            // SSOT: Solo el Coach persiste prescribed_workouts/prescribed_nutrition; ajustes de perfil del alumno jamás deben pisar prescripciones.
 
             const { data: updateData, error: profError } = await supabaseClient
                 .from('profiles')
@@ -12708,6 +12707,12 @@ function getConsolidatedCoachAthletes() {
             ...localProf,
             ...overrideProf,
             id: ath.id,
+            prescribed_workouts: (ath.prescribed_workouts && typeof ath.prescribed_workouts === 'object' && Object.keys(ath.prescribed_workouts).length > 0)
+                ? ath.prescribed_workouts
+                : localProf.prescribed_workouts,
+            prescribed_nutrition: (ath.prescribed_nutrition && typeof ath.prescribed_nutrition === 'object' && Object.keys(ath.prescribed_nutrition).length > 0)
+                ? ath.prescribed_nutrition
+                : localProf.prescribed_nutrition,
             isDb: true,
             full_name: ath.full_name || localProf.full_name || ath.email || 'Atleta SENS',
             email: ath.email || localProf.email || `${ath.id.slice(0, 8)}@sens.com`,
@@ -16676,6 +16681,10 @@ async function persistPrescribedWorkoutsToSupabase(athId, data, extraFields = {}
         return { ok: true, skipped: true };
     }
 
+    if (data && typeof data === 'object' && !data.updated_at) {
+        data.updated_at = new Date().toISOString();
+    }
+
     // Si no es un UUID válido de Postgres (ej. usr-vip-001, local_123), es un atleta local/demo
     const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(athId);
     if (!isUuid) {
@@ -16694,7 +16703,7 @@ async function persistPrescribedWorkoutsToSupabase(athId, data, extraFields = {}
             .from('profiles')
             .update({ prescribed_workouts: data, ...extraFields })
             .eq('id', athId)
-            .select('id');
+            .select('id, prescribed_workouts');
         if (error) {
             console.warn('[SENS Supabase] No se pudo persistir prescribed_workouts:', error.message || error);
             return { ok: false, error };
@@ -16703,7 +16712,20 @@ async function persistPrescribedWorkoutsToSupabase(athId, data, extraFields = {}
             console.warn('[SENS Supabase] Update retornó 0 filas. Verificá RLS en profiles o que el alumno exista en Supabase.');
             return { ok: false, unconfirmedRow: true, error: { message: 'No se actualizó la fila del alumno en Supabase (RLS o ID inexistente).' } };
         }
-        return { ok: true };
+        const savedPw = rows[0].prescribed_workouts;
+        if (data && data.updated_at && (!savedPw || savedPw.updated_at !== data.updated_at)) {
+            console.warn('[SENS Supabase] La fila retornada no reflejó updated_at esperado.');
+            return { ok: false, unconfirmedRow: true, error: { message: 'Supabase no confirmó el cambio guardado en prescribed_workouts.' } };
+        }
+        try { localStorage.setItem(`sens_prescribed_workouts_${athId}`, JSON.stringify(savedPw || data)); } catch (_) {}
+        if (window.__coachAthletesCache && Array.isArray(window.__coachAthletesCache)) {
+            const cached = window.__coachAthletesCache.find(a => a && a.id === athId);
+            if (cached) cached.prescribed_workouts = savedPw || data;
+        }
+        if (AppState && AppState.profile && AppState.profile.id === athId) {
+            AppState.profile.prescribed_workouts = savedPw || data;
+        }
+        return { ok: true, data: savedPw || data };
     } catch (err) {
         console.warn('[SENS Supabase Exception]', err);
         return { ok: false, error: err };
@@ -16740,6 +16762,55 @@ async function refreshAthletePrescribedWorkouts() {
     }
 }
 window.refreshAthletePrescribedWorkouts = refreshAthletePrescribedWorkouts;
+
+window._coachPullWorkoutsLastAt = window._coachPullWorkoutsLastAt || {};
+async function pullCoachAthleteWorkoutsFromSupabase(athId, force = false) {
+    try {
+        if (!athId || typeof supabaseClient === 'undefined' || !supabaseClient) return false;
+        const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(athId));
+        if (!isUuid) return false;
+        const now = Date.now();
+        if (!force && (now - (window._coachPullWorkoutsLastAt[athId] || 0) < 4000)) return false;
+        window._coachPullWorkoutsLastAt[athId] = now;
+
+        const { data, error } = await supabaseClient
+            .from('profiles')
+            .select('id, prescribed_workouts')
+            .eq('id', athId)
+            .maybeSingle();
+        if (error || !data || !data.prescribed_workouts || typeof data.prescribed_workouts !== 'object') return false;
+
+        const remotePw = data.prescribed_workouts;
+        const rawLocal = localStorage.getItem(`sens_prescribed_workouts_${athId}`);
+        let localTs = 0;
+        if (rawLocal) {
+            try {
+                const parsed = JSON.parse(rawLocal);
+                localTs = Date.parse(parsed?.updated_at || parsed?.last_mass_update || '') || 0;
+            } catch (_) {}
+        }
+        const remoteTs = Date.parse(remotePw?.updated_at || remotePw?.last_mass_update || '') || 0;
+        const remoteSerialized = JSON.stringify(remotePw);
+
+        if (rawLocal && localTs > remoteTs && localTs > 0) {
+            return false;
+        }
+        if (rawLocal === remoteSerialized) return false;
+
+        try { localStorage.setItem(`sens_prescribed_workouts_${athId}`, remoteSerialized); } catch (_) {}
+        if (window.__coachAthletesCache && Array.isArray(window.__coachAthletesCache)) {
+            const cached = window.__coachAthletesCache.find(a => a && a.id === athId);
+            if (cached) cached.prescribed_workouts = remotePw;
+        }
+        if (typeof CoachWeeklyMirror !== 'undefined' && typeof CoachWeeklyMirror.render === 'function') {
+            CoachWeeklyMirror.render();
+        }
+        return true;
+    } catch (_) {
+        return false;
+    }
+}
+window.pullCoachAthleteWorkoutsFromSupabase = pullCoachAthleteWorkoutsFromSupabase;
 
 (function setupSensIosResumeSync() {
     let lastResumeSyncAt = 0;
@@ -16837,10 +16908,14 @@ function getCoachAthleteWorkoutData(athId) {
     }
 
     let chosenPlan = null;
-    if (localPlan && remotePlan) {
+    const isAdminUser = typeof isCurrentUserAdmin === 'function' && isCurrentUserAdmin();
+    if (!isAdminUser && remotePlan) {
+        // SSOT: Para el alumno autenticado, Supabase profiles.prescribed_workouts es siempre autoritativo.
+        chosenPlan = remotePlan;
+    } else if (localPlan && remotePlan) {
         const localTs = getPlanTimestamp(localPlan);
         const remoteTs = getPlanTimestamp(remotePlan);
-        if (remoteTs > localTs) {
+        if (remoteTs >= localTs && remoteTs > 0) {
             chosenPlan = remotePlan;
         } else if (!hasAnyExercisesOrSchedule(localPlan) && hasAnyExercisesOrSchedule(remotePlan) && localTs === 0) {
             chosenPlan = remotePlan;
@@ -35559,6 +35634,9 @@ const CoachWeeklyMirror = {
         }
 
         const athId = this.resolveAthleteId();
+        if (typeof window.pullCoachAthleteWorkoutsFromSupabase === 'function') {
+            window.pullCoachAthleteWorkoutsFromSupabase(athId);
+        }
         const workoutData = (typeof getCoachAthleteWorkoutData === 'function' ? getCoachAthleteWorkoutData(athId) : {}) || {};
         const dayNames = ['LUN', 'MAR', 'MIÉ', 'JUE', 'VIE', 'SÁB', 'DOM'];
         const todayStart = new Date();
@@ -35618,8 +35696,10 @@ const CoachWeeklyMirror = {
             const roster = typeof getConsolidatedCoachAthletes === 'function' ? getConsolidatedCoachAthletes() : [];
             const ath = roster.find(a => a && a.id === athId);
             const athName = (ath && (ath.full_name || ath.email)) || athId;
+            const shortId = String(athId || '').slice(0, 8);
             const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(athId || ''));
-            badgeEl.innerHTML = `<span>Alumno: <strong>${escapeHTML(athName)}</strong></span><span style="font-weight: 600; opacity: 0.8;">${isUuid ? 'Supabase Cloud' : 'Local / Demo'}</span>`;
+            const tsLabel = workoutData && workoutData.updated_at ? new Date(workoutData.updated_at).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }) : '';
+            badgeEl.innerHTML = `<span>Alumno: <strong>${escapeHTML(athName)}</strong> <code style="font-size:10px;opacity:0.7;">${escapeHTML(shortId)}</code></span><span style="font-weight: 600; opacity: 0.85;">${isUuid ? 'Supabase Cloud' : 'Local / Demo'}${tsLabel ? ' · ' + tsLabel : ''}</span>`;
         }
 
         if (dateLabelEl) {
