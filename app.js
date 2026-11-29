@@ -31935,8 +31935,9 @@ const CoachMultiDayActionsManager = {
     },
 
     openModal(selectedDates, athId) {
+        this.init();
         this.selectedDates = Array.isArray(selectedDates) ? selectedDates : [];
-        this.activeAthleteId = athId || (typeof CoachWorkoutsMaster !== 'undefined' ? CoachWorkoutsMaster.activeAthleteId : null) || (typeof coachWorkoutState !== 'undefined' ? coachWorkoutState.activeAthleteId : null) || (typeof getActiveAthleteId === 'function' ? getActiveAthleteId() : null) || 'mock_vip';
+        this.activeAthleteId = athId || this.resolveAthleteId();
         this.addedExercisesQueue = [];
 
         const modal = document.getElementById('modalCoachMultiDayActions');
@@ -32405,13 +32406,13 @@ const CoachMultiDayActionsManager = {
             }
             if (session && Array.isArray(session.exercises)) {
                 const initLen = session.exercises.length;
-                session.exercises = session.exercises.filter(e => !checkedIds.includes(e.id) && !checkedIds.includes(e.name));
+                session.exercises = session.exercises.filter(e => !checkedIds.includes(String(e.id || '')) && !checkedIds.includes(String(e.name || '')));
                 totalRemoved += (initLen - session.exercises.length);
             }
 
-            // Sincronizar plantilla semanal
+            // Sincronizar plantilla semanal solo si la sesión de ese día quedó sin ese ejercicio
             if (dayKey && workoutData[dayKey] && Array.isArray(workoutData[dayKey].exercises)) {
-                workoutData[dayKey].exercises = workoutData[dayKey].exercises.filter(e => !checkedIds.includes(e.id) && !checkedIds.includes(e.name));
+                workoutData[dayKey].exercises = workoutData[dayKey].exercises.filter(e => !checkedIds.includes(String(e.id || '')) && !checkedIds.includes(String(e.name || '')));
             }
         });
 
@@ -32548,25 +32549,29 @@ const CoachMultiDayActionsManager = {
             datedSchedule[dStr] = {
                 dateStr: dStr,
                 title: 'Descanso',
+                isRestDay: true,
+                modality: 'descanso',
                 completed: false,
                 exercises: []
             };
             clearedCount++;
-
-            const parts = dStr.split('-');
-            if (parts.length === 3) {
-                const d = new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10));
-                const dayIdx = d.getDay();
-                const dayKey = dayIdx === 0 ? 'day7' : `day${dayIdx}`;
-                if (workoutData[dayKey]) {
-                    workoutData[dayKey].exercises = [];
-                }
-            }
         });
 
         workoutData.calendar_schedule = datedSchedule;
         await this.persistWorkoutData(workoutData);
         this.closeModal();
+
+        if (typeof CoachWorkoutsMaster !== 'undefined') {
+            CoachWorkoutsMaster.isMultiSelectMode = false;
+            if (CoachWorkoutsMaster.selectedMultiDates) CoachWorkoutsMaster.selectedMultiDates.clear();
+            const btnMultiToggle = document.getElementById('btnCoachMonthMultiSelectToggle');
+            const gridEl = document.getElementById('coachMonthGridContainer');
+            const multiBar = document.getElementById('coachMonthMultiSelectBar');
+            if (btnMultiToggle) btnMultiToggle.classList.remove('active');
+            if (gridEl) gridEl.classList.remove('is-multi-selecting');
+            if (multiBar) multiBar.style.display = 'none';
+            if (typeof CoachWorkoutsMaster.updateMultiSelectUI === 'function') CoachWorkoutsMaster.updateMultiSelectUI();
+        }
 
         if (typeof showSensToast === 'function') {
             showSensToast(`✓ Se vaciaron las sesiones de los ${clearedCount} días seleccionados (descanso).`, 'champagne');
