@@ -8643,13 +8643,19 @@ function renderWorkoutDay(dayKey, targetDate = null) {
                     <div class="sens-ex-compact-overlay"></div>
                     <div class="sens-ex-compact-top">
                         <span class="ex-compact-sets-badge">${ex.sets || 3} × ${ex.reps || 10}</span>
-                        ${isFuture ? `
-                            <span class="ex-compact-check-btn is-future" title="Disponible a partir del ${dayName}">
-                                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-                            </span>
-                        ` : (isExDone ? `
-                            <span class="ex-compact-check-btn completed" title="Ejercicio completado">✓</span>
-                        ` : '')}
+                        <div style="display: flex; align-items: center; gap: 4px;">
+                            ${isAdmin ? `
+                                <button type="button" class="sens-admin-ex-move-btn" title="Mover antes" onclick="event.stopPropagation(); window.moveAthleteWorkoutExercise && window.moveAthleteWorkoutExercise('${dayKey}', '${dateIso}', '${String(ex.id).replace(/'/g, "\\'")}', -1)" style="border:none;background:rgba(18,18,20,0.72);color:#fff;border-radius:6px;width:24px;height:24px;font-size:12px;font-weight:800;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;">←</button>
+                                <button type="button" class="sens-admin-ex-move-btn" title="Mover después" onclick="event.stopPropagation(); window.moveAthleteWorkoutExercise && window.moveAthleteWorkoutExercise('${dayKey}', '${dateIso}', '${String(ex.id).replace(/'/g, "\\'")}', 1)" style="border:none;background:rgba(18,18,20,0.72);color:#fff;border-radius:6px;width:24px;height:24px;font-size:12px;font-weight:800;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;">→</button>
+                            ` : ''}
+                            ${isFuture ? `
+                                <span class="ex-compact-check-btn is-future" title="Disponible a partir del ${dayName}">
+                                    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                                </span>
+                            ` : (isExDone ? `
+                                <span class="ex-compact-check-btn completed" title="Ejercicio completado">✓</span>
+                            ` : '')}
+                        </div>
                     </div>
                     <div class="sens-ex-compact-bottom">
                         <div class="ex-compact-title" title="${exTitle}">${exTitle}</div>
@@ -31740,57 +31746,84 @@ const CoachQuickAddManager = {
     },
 
     async addExerciseToSession(exObj) {
-        const athId = this.targetAthleteId || CoachWorkoutsMaster.activeAthleteId || coachWorkoutState.activeAthleteId;
+        const athId = this.targetAthleteId || (typeof CoachWorkoutsMaster !== 'undefined' && CoachWorkoutsMaster.resolveAthleteId ? CoachWorkoutsMaster.resolveAthleteId() : null) || CoachWorkoutsMaster.activeAthleteId || coachWorkoutState.activeAthleteId;
         const dateStr = this.targetDateStr;
         if (!athId || !dateStr) return;
 
-        const workoutData = getCoachAthleteWorkoutData(athId) || {};
+        const rawData = getCoachAthleteWorkoutData(athId) || {};
+        const workoutData = JSON.parse(JSON.stringify(rawData));
         if (!workoutData.calendar_schedule) workoutData.calendar_schedule = {};
 
+        const dObj = new Date(dateStr + 'T12:00:00');
+        const jsDay = dObj.getDay();
+        const dayKey = 'day' + (jsDay === 0 ? 7 : jsDay);
+
         if (!workoutData.calendar_schedule[dateStr]) {
+            const baseWeekly = workoutData[dayKey];
+            const baseHasEx = Boolean(baseWeekly && !baseWeekly.isRestDay && Array.isArray(baseWeekly.exercises) && baseWeekly.exercises.length > 0);
             workoutData.calendar_schedule[dateStr] = {
                 dateStr: dateStr,
-                title: `Entrenamiento del ${dateStr}`,
-                modality: getAthleteDefaultModality(athId),
+                title: (baseHasEx && baseWeekly.title) ? baseWeekly.title : `Entrenamiento del ${dateStr}`,
+                modality: (baseHasEx && baseWeekly.modality) ? baseWeekly.modality : getAthleteDefaultModality(athId),
                 completed: false,
-                exercises: []
+                isRestDay: false,
+                exercises: baseHasEx ? JSON.parse(JSON.stringify(baseWeekly.exercises)) : []
             };
         }
 
         const session = workoutData.calendar_schedule[dateStr];
-        if (!session.exercises) session.exercises = [];
+        session.isRestDay = false;
+        if (!session.modality || session.modality === 'descanso') {
+            session.modality = getAthleteDefaultModality(athId);
+        }
+        if (!Array.isArray(session.exercises)) session.exercises = [];
 
+        const mediaPath = exObj.video_local_path || exObj.video_url || exObj.video || '';
         session.exercises.push({
             id: exObj.id,
-            name: exObj.name,
-            sets: 3,
-            reps: '10-12',
+            name: exObj.name_es || exObj.name,
+            sets: exObj.default_sets || 3,
+            reps: exObj.default_reps || '10-12',
             defaultWeight: exObj.defaultWeight || 20,
             rir: 2,
-            rest: 75,
-            notes: '',
-            primary_muscle: exObj.primary_muscle || exObj.muscle_group || 'Fuerza',
-            video: exObj.video || exObj.video_url || '',
+            rest: exObj.default_rest_seconds || exObj.rest || 75,
+            notes: exObj.cue_technical_es || exObj.cue || '',
+            primary_muscle: exObj.nivel_2_grupo_muscular || exObj.primary_muscle || exObj.muscle_group || 'Fuerza',
+            video: mediaPath,
+            video_url: mediaPath,
             poster_url: exObj.poster_url || exObj.thumbnail || ''
         });
+        workoutData.updated_at = new Date().toISOString();
 
-        // Guardar
-        localStorage.setItem(`sens_prescribed_workouts_${athId}`, JSON.stringify(workoutData));
-        if (window.__coachAthletesCache) {
-            const cached = window.__coachAthletesCache.find(a => a.id === athId);
+        // Guardar en localStorage, cache y Supabase
+        try { localStorage.setItem(`sens_prescribed_workouts_${athId}`, JSON.stringify(workoutData)); } catch (_) {}
+        if (window.__coachAthletesCache && Array.isArray(window.__coachAthletesCache)) {
+            const cached = window.__coachAthletesCache.find(a => a && a.id === athId);
             if (cached) cached.prescribed_workouts = workoutData;
         }
+        if (typeof AppState !== 'undefined' && AppState.profile && AppState.profile.id === athId) {
+            AppState.profile.prescribed_workouts = workoutData;
+        }
 
-        if (supabaseClient && !athId.startsWith('mock_')) {
+        if (typeof persistPrescribedWorkoutsToSupabase === 'function') {
             try {
-                { const _r = await persistPrescribedWorkoutsToSupabase(athId, workoutData); if (!_r.ok) { console.warn('Supabase workouts sync:', _r.error); if (typeof showSensToast === 'function') showSensToast('No se pudo sincronizar la rutina con el alumno: ' + (_r.error && _r.error.message || ''), 'alert', 6000); } }
+                const _r = await persistPrescribedWorkoutsToSupabase(athId, workoutData);
+                if (_r && !_r.ok) {
+                    console.warn('Supabase workouts sync:', _r.error);
+                    if (typeof showSensToast === 'function') showSensToast('No se pudo sincronizar la rutina con el alumno: ' + (_r.error && _r.error.message || ''), 'alert', 6000);
+                }
             } catch (err) {}
         }
 
         this.closeModal();
 
+        if (typeof CoachWeeklyMirror !== 'undefined' && typeof CoachWeeklyMirror.render === 'function') CoachWeeklyMirror.render();
+        if (typeof renderDynamicWeekStrip === 'function') renderDynamicWeekStrip();
+        if (typeof renderWorkoutDaysNav === 'function') renderWorkoutDaysNav();
+        if (typeof renderWorkoutDay === 'function') renderWorkoutDay(dayKey, dateStr);
+
         if (typeof showSensToast === 'function') {
-            showSensToast(`✓ ${exObj.name} sumado a la sesión del ${dateStr}.`, 'champagne');
+            showSensToast(`✓ ${exObj.name_es || exObj.name} guardado en la sesión.`, 'champagne');
         }
 
         if (typeof this.onSuccessCallback === 'function') {
@@ -35534,6 +35567,28 @@ const CoachWeeklyMirror = {
     weekStart: null,
     selectedDateStr: null,
     _bound: false,
+    _autoSaveTimer: null,
+    _currentBaseExercises: [],
+
+    scheduleAutoSave() {
+        const saveBtn = document.getElementById('btnCoachWeekSaveDay');
+        if (saveBtn) saveBtn.textContent = 'Guardando cambios...';
+        if (this._autoSaveTimer) clearTimeout(this._autoSaveTimer);
+        this._autoSaveTimer = setTimeout(async () => {
+            this._autoSaveTimer = null;
+            await this.saveSelectedDay({ repeatWeekly: false, showToastMsg: '', skipRender: true });
+            const btnAfter = document.getElementById('btnCoachWeekSaveDay');
+            if (btnAfter) btnAfter.textContent = 'Guardado automáticamente ✓';
+        }, 420);
+    },
+
+    async flushAutoSave() {
+        if (this._autoSaveTimer) {
+            clearTimeout(this._autoSaveTimer);
+            this._autoSaveTimer = null;
+            await this.saveSelectedDay({ repeatWeekly: false, showToastMsg: '', skipRender: true });
+        }
+    },
 
     init() {
         if (!this.weekStart && typeof getMonday === 'function') {
@@ -35554,25 +35609,29 @@ const CoachWeeklyMirror = {
         const btnRepeat = document.getElementById('btnCoachWeekRepeatDay');
         const btnSave = document.getElementById('btnCoachWeekSaveDay');
 
-        if (btnPrev) btnPrev.addEventListener('click', () => {
+        if (btnPrev) btnPrev.addEventListener('click', async () => {
+            await this.flushAutoSave();
             if (!this.weekStart) this.weekStart = getMonday(new Date());
             this.weekStart.setDate(this.weekStart.getDate() - 7);
             this.selectedDateStr = formatDateKey(this.weekStart);
             this.render();
         });
-        if (btnNext) btnNext.addEventListener('click', () => {
+        if (btnNext) btnNext.addEventListener('click', async () => {
+            await this.flushAutoSave();
             if (!this.weekStart) this.weekStart = getMonday(new Date());
             this.weekStart.setDate(this.weekStart.getDate() + 7);
             this.selectedDateStr = formatDateKey(this.weekStart);
             this.render();
         });
-        if (btnToday) btnToday.addEventListener('click', () => {
+        if (btnToday) btnToday.addEventListener('click', async () => {
+            await this.flushAutoSave();
             const now = new Date();
             this.weekStart = getMonday(now);
             this.selectedDateStr = formatDateKey(now);
             this.render();
         });
-        if (btnAddEx) btnAddEx.addEventListener('click', () => {
+        if (btnAddEx) btnAddEx.addEventListener('click', async () => {
+            await this.flushAutoSave();
             const athId = this.resolveAthleteId();
             const dateStr = this.selectedDateStr || formatDateKey(new Date());
             if (typeof CoachQuickAddManager !== 'undefined' && typeof CoachQuickAddManager.openModal === 'function') {
@@ -35609,12 +35668,18 @@ const CoachWeeklyMirror = {
             await this.saveSelectedDay({ repeatWeekly: false, showToastMsg: 'Cambios del día guardados y sincronizados.' });
         });
 
+        const titleInput = document.getElementById('coachWeekDayTitleInput');
+        if (titleInput) {
+            titleInput.addEventListener('input', () => this.scheduleAutoSave());
+        }
+
         document.querySelectorAll('#coachWeekModalityPills .coach-week-mod-pill').forEach(pill => {
-            pill.addEventListener('click', () => {
+            pill.addEventListener('click', async () => {
                 document.querySelectorAll('#coachWeekModalityPills .coach-week-mod-pill').forEach(p => {
                     p.classList.remove('active', 'pill-champagne');
                 });
                 pill.classList.add('active', 'pill-champagne');
+                await this.saveSelectedDay({ repeatWeekly: false, showToastMsg: 'Modalidad guardada.' });
             });
         });
     },
@@ -35738,6 +35803,9 @@ const CoachWeeklyMirror = {
         });
 
         const exercises = Array.isArray(session.exercises) ? session.exercises : [];
+        this._currentBaseExercises = exercises;
+        const saveBtnEl = document.getElementById('btnCoachWeekSaveDay');
+        if (saveBtnEl) saveBtnEl.textContent = 'Guardado automáticamente ✓';
         if (exercises.length === 0) {
             listEl.innerHTML = `
                 <div style="padding: 18px; text-align: center; border: 1px dashed rgba(18,18,20,0.16); border-radius: 14px; color: #71717A; font-size: 13px;">
@@ -35790,7 +35858,11 @@ const CoachWeeklyMirror = {
                                 <span style="font-size: 11px; color: #71717A;">Tocar miniatura para ver como el alumno</span>
                             </div>
                         </div>
-                        <button type="button" class="btn-coach-week-del-ex" data-ex-idx="${idx}" aria-label="Eliminar ejercicio" style="background: none; border: none; color: #B91C1C; font-size: 18px; line-height: 1; padding: 4px 8px; cursor: pointer;">×</button>
+                        <div style="display:flex;align-items:center;gap:2px;flex-shrink:0;">
+                            <button type="button" class="btn-coach-week-move-up" data-ex-idx="${idx}" title="Subir orden" ${idx === 0 ? 'disabled' : ''} style="background:#fff;border:1px solid rgba(18,18,20,0.12);color:#121214;border-radius:7px;width:26px;height:28px;font-size:12px;font-weight:800;cursor:pointer;opacity:${idx === 0 ? '0.35' : '1'};">↑</button>
+                            <button type="button" class="btn-coach-week-move-down" data-ex-idx="${idx}" title="Bajar orden" ${idx === exercises.length - 1 ? 'disabled' : ''} style="background:#fff;border:1px solid rgba(18,18,20,0.12);color:#121214;border-radius:7px;width:26px;height:28px;font-size:12px;font-weight:800;cursor:pointer;opacity:${idx === exercises.length - 1 ? '0.35' : '1'};">↓</button>
+                            <button type="button" class="btn-coach-week-del-ex" data-ex-idx="${idx}" aria-label="Eliminar ejercicio" style="background: none; border: none; color: #B91C1C; font-size: 18px; line-height: 1; padding: 4px 6px; cursor: pointer;">×</button>
+                        </div>
                     </div>
                     <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px;">
                         <label style="font-size: 10px; color: #71717A; font-weight: 700;">SERIES
@@ -35816,6 +35888,24 @@ const CoachWeeklyMirror = {
                 const item = resolvedMediaList[idx];
                 if (item) this.openMediaPreviewModal(item);
             });
+        });
+
+        listEl.querySelectorAll('.btn-coach-week-move-up, .btn-coach-week-move-down').forEach(btn => {
+            btn.addEventListener('click', async () => {
+                const idx = parseInt(btn.getAttribute('data-ex-idx'), 10);
+                const delta = btn.classList.contains('btn-coach-week-move-up') ? -1 : 1;
+                const targetIdx = idx + delta;
+                const updated = this.collectSessionFromUI(exercises);
+                if (targetIdx < 0 || targetIdx >= updated.exercises.length) return;
+                const [moved] = updated.exercises.splice(idx, 1);
+                updated.exercises.splice(targetIdx, 0, moved);
+                await this.persistSession(updated, { showToastMsg: 'Orden guardado.' });
+            });
+        });
+
+        listEl.querySelectorAll('.cw-ex-sets, .cw-ex-reps, .cw-ex-weight, .cw-ex-rest').forEach(inp => {
+            inp.addEventListener('input', () => this.scheduleAutoSave());
+            inp.addEventListener('change', () => this.scheduleAutoSave());
         });
 
         listEl.querySelectorAll('.btn-coach-week-del-ex').forEach(btn => {
@@ -35911,13 +36001,13 @@ const CoachWeeklyMirror = {
         };
     },
 
-    async saveSelectedDay({ repeatWeekly = false, showToastMsg = '' } = {}) {
+    async saveSelectedDay({ repeatWeekly = false, showToastMsg = '', skipRender = false } = {}) {
         const athId = this.resolveAthleteId();
         const workoutData = (typeof getCoachAthleteWorkoutData === 'function' ? getCoachAthleteWorkoutData(athId) : {}) || {};
         const dateObj = new Date((this.selectedDateStr || formatDateKey(new Date())) + 'T12:00:00');
         const current = this.getDaySession(workoutData, dateObj);
         const updated = this.collectSessionFromUI(current.exercises || []);
-        await this.persistSession(updated, { repeatWeekly, showToastMsg });
+        await this.persistSession(updated, { repeatWeekly, showToastMsg, skipRender });
     },
 
     async clearSelectedDay() {
@@ -35980,7 +36070,7 @@ const CoachWeeklyMirror = {
         }
     },
 
-    async persistSession(sessionObj, { repeatWeekly = false, showToastMsg = '' } = {}) {
+    async persistSession(sessionObj, { repeatWeekly = false, showToastMsg = '', skipRender = false } = {}) {
         const athId = this.resolveAthleteId();
         const dateStr = this.selectedDateStr || formatDateKey(new Date());
         const dateObj = new Date(dateStr + 'T12:00:00');
@@ -36023,7 +36113,9 @@ const CoachWeeklyMirror = {
             }
         }
 
-        this.render();
+        if (!skipRender) {
+            this.render();
+        }
         if (typeof renderDynamicWeekStrip === 'function') renderDynamicWeekStrip();
         if (typeof renderWorkoutDaysNav === 'function') renderWorkoutDaysNav();
         if (typeof renderWorkoutDay === 'function') renderWorkoutDay(dayKey, dateStr);
@@ -36038,6 +36130,48 @@ const CoachWeeklyMirror = {
     }
 };
 window.CoachWeeklyMirror = CoachWeeklyMirror;
+
+window.moveAthleteWorkoutExercise = async function(dayKey, dateIso, exId, delta) {
+    const athId = (typeof getActiveAthleteId === 'function' ? getActiveAthleteId() : null) || AppState.activeAthleteId || 'mock_vip';
+    const rawData = (typeof getCoachAthleteWorkoutData === 'function' ? getCoachAthleteWorkoutData(athId) : {}) || {};
+    const workoutData = JSON.parse(JSON.stringify(rawData));
+    workoutData.calendar_schedule = workoutData.calendar_schedule || {};
+
+    let session = workoutData.calendar_schedule[dateIso];
+    if (!session) {
+        const weekly = workoutData[dayKey];
+        if (!weekly || !Array.isArray(weekly.exercises)) return;
+        session = JSON.parse(JSON.stringify(weekly));
+        session.dateStr = dateIso;
+        workoutData.calendar_schedule[dateIso] = session;
+    }
+    if (!Array.isArray(session.exercises) || session.exercises.length < 2) return;
+
+    const idx = session.exercises.findIndex(e => e && String(e.id) === String(exId));
+    if (idx === -1) return;
+    const targetIdx = idx + (delta < 0 ? -1 : 1);
+    if (targetIdx < 0 || targetIdx >= session.exercises.length) return;
+
+    const [moved] = session.exercises.splice(idx, 1);
+    session.exercises.splice(targetIdx, 0, moved);
+    workoutData.updated_at = new Date().toISOString();
+
+    try { localStorage.setItem(`sens_prescribed_workouts_${athId}`, JSON.stringify(workoutData)); } catch (_) {}
+    if (window.__coachAthletesCache && Array.isArray(window.__coachAthletesCache)) {
+        const cached = window.__coachAthletesCache.find(a => a && a.id === athId);
+        if (cached) cached.prescribed_workouts = workoutData;
+    }
+    if (AppState && AppState.profile && AppState.profile.id === athId) {
+        AppState.profile.prescribed_workouts = workoutData;
+    }
+    if (typeof persistPrescribedWorkoutsToSupabase === 'function') {
+        await persistPrescribedWorkoutsToSupabase(athId, workoutData);
+    }
+
+    if (typeof renderWorkoutDay === 'function') renderWorkoutDay(dayKey, dateIso);
+    if (typeof CoachWeeklyMirror !== 'undefined' && typeof CoachWeeklyMirror.render === 'function') CoachWeeklyMirror.render();
+    if (typeof showSensToast === 'function') showSensToast('✓ Orden de ejercicios guardado.', 'champagne');
+};
 
 // =============================================================================
 // VISTA 3: VISIÓN POR MÚSCULO & MATRIZ EVOLUTIVA (PLAN VS REAL)
