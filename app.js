@@ -35605,6 +35605,15 @@ const CoachWeeklyMirror = {
 
         const dateObj = new Date((this.selectedDateStr || formatDateKey(new Date())) + 'T12:00:00');
         const session = this.getDaySession(workoutData, dateObj);
+        const badgeEl = document.getElementById('coachWeekTargetBadge');
+        if (badgeEl) {
+            const athId = this.resolveAthleteId();
+            const roster = typeof getConsolidatedCoachAthletes === 'function' ? getConsolidatedCoachAthletes() : [];
+            const ath = roster.find(a => a && a.id === athId);
+            const athName = (ath && (ath.full_name || ath.email)) || athId;
+            const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(athId || ''));
+            badgeEl.innerHTML = `<span>Alumno: <strong>${escapeHTML(athName)}</strong></span><span style="font-weight: 600; opacity: 0.8;">${isUuid ? 'Supabase Cloud' : 'Local / Demo'}</span>`;
+        }
 
         if (dateLabelEl) {
             const label = dateObj.toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' });
@@ -35756,11 +35765,14 @@ const CoachWeeklyMirror = {
         }
         let supabaseSyncOk = true;
         let supabaseSyncErr = '';
+        let syncModeLabel = 'Local / Demo';
         if (typeof persistPrescribedWorkoutsToSupabase === 'function') {
             const syncRes = await persistPrescribedWorkoutsToSupabase(athId, workoutData);
             if (syncRes && syncRes.ok === false) {
                 supabaseSyncOk = false;
                 supabaseSyncErr = (syncRes.error && syncRes.error.message) || 'Permisos RLS de Supabase bloquearon la actualización.';
+            } else if (syncRes && !syncRes.skipped && !syncRes.localOnly) {
+                syncModeLabel = 'Supabase';
             }
         }
 
@@ -35771,7 +35783,10 @@ const CoachWeeklyMirror = {
         if (!supabaseSyncOk && typeof showSensToast === 'function') {
             showSensToast(`Guardado solo local (Supabase bloqueado): ${supabaseSyncErr}`, 'alert', 7000);
         } else if (showToastMsg && typeof showSensToast === 'function') {
-            showSensToast(`✓ ${showToastMsg}`, 'champagne');
+            const roster = typeof getConsolidatedCoachAthletes === 'function' ? getConsolidatedCoachAthletes() : [];
+            const ath = roster.find(a => a && a.id === athId);
+            const athName = (ath && (ath.full_name || ath.email)) || athId;
+            showSensToast(`✓ ${showToastMsg} (${athName} · ${syncModeLabel})`, 'champagne');
         }
     }
 };
