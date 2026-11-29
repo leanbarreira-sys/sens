@@ -35747,17 +35747,48 @@ const CoachWeeklyMirror = {
             return;
         }
 
+        const athId = this.resolveAthleteId();
+        const sourceLib = (typeof SENS_EXERCISE_LIBRARY !== 'undefined') ? SENS_EXERCISE_LIBRARY : (typeof EXERCISE_CATALOG !== 'undefined' ? EXERCISE_CATALOG : []);
+        const resolvedMediaList = [];
+
         listEl.innerHTML = exercises.map((ex, idx) => {
             const sets = ex.sets ?? 3;
             const reps = ex.reps ?? '10';
             const weight = ex.defaultWeight ?? 0;
             const rest = ex.rest ?? 90;
+            const rawMatch = sourceLib.find(c => c.id === ex.id || (c.name && ex.name && c.name.toLowerCase() === ex.name.toLowerCase())) || ex;
+            const cat = (typeof window.getResolvedExercise === 'function')
+                ? window.getResolvedExercise(rawMatch, athId)
+                : rawMatch;
+            const media = (typeof resolveExerciseMediaUrl === 'function')
+                ? resolveExerciseMediaUrl(cat?.video_local_path || cat?.video_url || cat?.video || ex.video_url || ex.video)
+                : { url: ex.video_url || ex.video || '', isVideo: true, isGif: false };
+            const exTitle = (cat && (cat.name_es || cat.name)) || ex.name || 'Ejercicio';
+            resolvedMediaList.push({ title: exTitle, notes: (cat && (cat.notes || cat.cue)) || ex.notes || '', media });
+
+            const thumbHtml = media.isYouTube && media.thumbUrl
+                ? `<img src="${escapeHTML(media.thumbUrl)}" alt="${escapeHTML(exTitle)}" loading="lazy" style="width:100%;height:100%;object-fit:cover;display:block;">`
+                : (media.isVideo && media.url
+                    ? `<video muted loop playsinline autoplay preload="metadata" style="width:100%;height:100%;object-fit:cover;display:block;"><source src="${escapeHTML(media.url)}" type="video/mp4"></video>`
+                    : (media.url
+                        ? `<img src="${escapeHTML(media.url)}" alt="${escapeHTML(exTitle)}" loading="lazy" style="width:100%;height:100%;object-fit:cover;display:block;">`
+                        : `<span style="font-size:10px;color:#A1A1AA;font-weight:700;">SIN VIDEO</span>`));
+
+            const mediaTypeBadge = media.isYouTube ? 'YouTube' : (media.isGif ? 'GIF' : (media.isVideo ? 'Video' : 'Imagen'));
+
             return `
                 <div class="coach-week-ex-row" data-ex-idx="${idx}" style="background: #F9F9FB; border: 1px solid rgba(18,18,20,0.08); border-radius: 14px; padding: 10px 12px;">
-                    <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px;">
-                        <div style="display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1;">
+                    <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px;">
+                        <div style="display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1;">
                             <span class="sens-drag-handle" title="Arrastrar para reordenar" style="cursor: grab; color: #8A8A93; font-size: 16px; user-select: none; padding: 2px 4px;">☰</span>
-                            <strong style="font-size: 13.5px; color: #121214; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${escapeHTML(ex.name || 'Ejercicio')}</strong>
+                            <button type="button" class="coach-week-media-thumb" data-media-idx="${idx}" title="Ver vista previa del alumno" style="position: relative; width: 52px; height: 52px; flex-shrink: 0; border-radius: 10px; overflow: hidden; border: 1px solid rgba(18,18,20,0.12); background: #121214; padding: 0; cursor: pointer; display: flex; align-items: center; justify-content: center;">
+                                ${thumbHtml}
+                                <span style="position:absolute;bottom:2px;right:2px;font-size:8px;font-weight:800;background:rgba(18,18,20,0.78);color:#fff;padding:1px 4px;border-radius:4px;line-height:1.2;">${mediaTypeBadge}</span>
+                            </button>
+                            <div style="min-width: 0; flex: 1;">
+                                <strong style="font-size: 13.5px; color: #121214; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${escapeHTML(exTitle)}</strong>
+                                <span style="font-size: 11px; color: #71717A;">Tocar miniatura para ver como el alumno</span>
+                            </div>
                         </div>
                         <button type="button" class="btn-coach-week-del-ex" data-ex-idx="${idx}" aria-label="Eliminar ejercicio" style="background: none; border: none; color: #B91C1C; font-size: 18px; line-height: 1; padding: 4px 8px; cursor: pointer;">×</button>
                     </div>
@@ -35779,6 +35810,14 @@ const CoachWeeklyMirror = {
             `;
         }).join('');
 
+        listEl.querySelectorAll('.coach-week-media-thumb').forEach(thumbBtn => {
+            thumbBtn.addEventListener('click', () => {
+                const idx = parseInt(thumbBtn.getAttribute('data-media-idx'), 10);
+                const item = resolvedMediaList[idx];
+                if (item) this.openMediaPreviewModal(item);
+            });
+        });
+
         listEl.querySelectorAll('.btn-coach-week-del-ex').forEach(btn => {
             btn.addEventListener('click', async () => {
                 const idx = parseInt(btn.getAttribute('data-ex-idx'), 10);
@@ -35797,6 +35836,52 @@ const CoachWeeklyMirror = {
                 await this.persistSession(updated, { showToastMsg: 'Orden actualizado.' });
             });
         }
+    },
+
+    openMediaPreviewModal({ title, notes, media }) {
+        let modal = document.getElementById('coachWeekMediaPreviewModal');
+        if (!modal) {
+            modal = document.createElement('div');
+            modal.id = 'coachWeekMediaPreviewModal';
+            modal.style.cssText = 'position:fixed;inset:0;z-index:10050;background:rgba(12,12,14,0.72);backdrop-filter:blur(6px);display:none;align-items:flex-end;justify-content:center;padding:12px;';
+            modal.addEventListener('click', (e) => {
+                if (e.target === modal) {
+                    const vid = modal.querySelector('video');
+                    if (vid) vid.pause();
+                    modal.style.display = 'none';
+                }
+            });
+            document.body.appendChild(modal);
+        }
+        const m = media || {};
+        const playerHtml = m.isYouTube && m.embedUrl
+            ? `<iframe src="${escapeHTML(m.embedUrl)}" style="width:100%;aspect-ratio:16/9;border:none;border-radius:14px;" allowfullscreen></iframe>`
+            : (m.isVideo && m.url
+                ? `<video src="${escapeHTML(m.url)}" controls autoplay loop muted playsinline style="width:100%;max-height:55vh;border-radius:14px;background:#000;object-fit:contain;"></video>`
+                : (m.url
+                    ? `<img src="${escapeHTML(m.url)}" alt="${escapeHTML(title)}" style="width:100%;max-height:55vh;border-radius:14px;background:#000;object-fit:contain;">`
+                    : `<div style="padding:32px;text-align:center;color:#A1A1AA;">Este ejercicio no tiene video ni GIF asignado.</div>`));
+        modal.innerHTML = `
+            <div style="width:100%;max-width:440px;background:#fff;border-radius:20px;padding:16px;box-shadow:0 20px 50px rgba(0,0,0,0.3);">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
+                    <div>
+                        <span style="font-size:10px;font-weight:800;letter-spacing:0.06em;color:#8A6D3B;text-transform:uppercase;">Vista previa exacta del alumno</span>
+                        <h4 style="margin:2px 0 0 0;font-size:16px;font-weight:800;color:#121214;">${escapeHTML(title)}</h4>
+                    </div>
+                    <button type="button" id="btnCloseCoachMediaPreview" style="border:none;background:#F4F4F6;width:32px;height:32px;border-radius:50%;font-size:18px;cursor:pointer;color:#121214;">×</button>
+                </div>
+                ${playerHtml}
+                ${notes ? `<p style="font-size:12px;color:#52525B;margin:10px 0 0 0;line-height:1.4;">${escapeHTML(notes)}</p>` : ''}
+                ${m.url ? `<div style="font-size:10px;color:#71717A;margin-top:8px;word-break:break-all;">Fuente: ${escapeHTML(m.url)}</div>` : ''}
+            </div>
+        `;
+        modal.style.display = 'flex';
+        const closeBtn = document.getElementById('btnCloseCoachMediaPreview');
+        if (closeBtn) closeBtn.addEventListener('click', () => {
+            const vid = modal.querySelector('video');
+            if (vid) vid.pause();
+            modal.style.display = 'none';
+        });
     },
 
     collectSessionFromUI(baseExercises = []) {
