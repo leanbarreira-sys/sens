@@ -140,8 +140,8 @@
     <script>
         (function () {
             try {
-                if (localStorage.getItem('sens_sw_cache_ver') !== '267.0') {
-                    localStorage.setItem('sens_sw_cache_ver', '267.0');
+                if (localStorage.getItem('sens_sw_cache_ver') !== '268.0') {
+                    localStorage.setItem('sens_sw_cache_ver', '268.0');
                     if ('caches' in window) {
                         caches.keys().then(function (names) {
                             return Promise.all(names.map(function (n) { return caches.delete(n); }));
@@ -5316,6 +5316,7 @@
                                     <button type="button" class="btn btn-primary btn-sm" id="btnCoachWeekAddEx" style="min-height: 38px; border-radius: 10px; font-weight: 700;">+ Agregar ejercicio</button>
                                     <button type="button" class="btn btn-outline btn-sm" id="btnCoachWeekRepeatDay" style="min-height: 38px; border-radius: 10px; font-weight: 600;">Repetir cada semana</button>
                                     <button type="button" class="btn btn-outline btn-sm" id="btnCoachWeekClearDay" style="min-height: 38px; border-radius: 10px; color: #B91C1C; border-color: rgba(185,28,28,0.25);">Vaciar día</button>
+                                    <button type="button" class="btn btn-outline btn-sm" id="btnCoachWeekClearAllPlan" style="min-height: 38px; border-radius: 10px; color: #991B1B; border-color: rgba(153,27,27,0.35); background: rgba(254,226,226,0.35);">Vaciar todo el plan</button>
                                 </div>
 
                                 <div id="coachWeekExercisesList" style="display: flex; flex-direction: column; gap: 10px;"></div>
@@ -9367,7 +9368,7 @@
     </div>
 
     <!-- Script Principal de la Aplicación -->
-    <script defer src="app.js?v=181.0"></script>
+    <script defer src="app.js?v=182.0"></script>
 
     <!-- Salvaguarda Crítica de Cero Pantalla Negra: Garantiza que heroSkeleton nunca quede visible -->
     <script>

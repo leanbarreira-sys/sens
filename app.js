@@ -7196,17 +7196,20 @@ function athleteHasAssignedRoutine(athId) {
 
     const hasCoachPlanData = (pw) => {
         if (!pw || typeof pw !== 'object' || isAutoStarterPlan(pw)) return false;
+        const hasAnyDayEx = Object.values(pw).some(day => day && Array.isArray(day.exercises) && day.exercises.length > 0);
+        const hasAnyCalEx = Boolean(pw.calendar_schedule && typeof pw.calendar_schedule === 'object' &&
+            Object.values(pw.calendar_schedule).some(s => s && Array.isArray(s.exercises) && s.exercises.length > 0));
+        if (hasAnyDayEx || hasAnyCalEx) return true;
+        if (pw.cleared_by_coach) return false;
         if (pw.updated_at || pw.last_mass_update) return true;
-        if (Object.values(pw).some(day => day && Array.isArray(day.exercises) && day.exercises.length > 0)) return true;
-        if (pw.calendar_schedule && typeof pw.calendar_schedule === 'object') {
-            if (Object.values(pw.calendar_schedule).some(s => s && Array.isArray(s.exercises) && s.exercises.length > 0)) return true;
-        }
         return false;
     };
 
-    // 1. Revisar en AppState.profile.prescribed_workouts (descargado de Supabase para el alumno activo)
+    // 1. Revisar en AppState.profile.prescribed_workouts (solo si coincide con athId o no es admin)
     const profileWorkouts = AppState.profile?.prescribed_workouts;
-    if (hasCoachPlanData(profileWorkouts)) return true;
+    if (profileWorkouts && (!isCurrentUserAdmin() || AppState.profile?.id === athId)) {
+        if (hasCoachPlanData(profileWorkouts)) return true;
+    }
 
     // 2. Si está en cache de atletas de Coach OS
     if (window.__coachAthletesCache && Array.isArray(window.__coachAthletesCache)) {
@@ -35547,6 +35550,7 @@ const CoachWeeklyMirror = {
         const btnToday = document.getElementById('btnCoachWeekToday');
         const btnAddEx = document.getElementById('btnCoachWeekAddEx');
         const btnClear = document.getElementById('btnCoachWeekClearDay');
+        const btnClearAll = document.getElementById('btnCoachWeekClearAllPlan');
         const btnRepeat = document.getElementById('btnCoachWeekRepeatDay');
         const btnSave = document.getElementById('btnCoachWeekSaveDay');
 
@@ -35581,6 +35585,22 @@ const CoachWeeklyMirror = {
         });
         if (btnClear) btnClear.addEventListener('click', async () => {
             await this.clearSelectedDay();
+        });
+        if (btnClearAll) btnClearAll.addEventListener('click', async () => {
+            if (btnClearAll.dataset.confirmPending !== '1') {
+                btnClearAll.dataset.confirmPending = '1';
+                btnClearAll.textContent = 'Confirmar vaciar TODO';
+                setTimeout(() => {
+                    if (btnClearAll.dataset.confirmPending === '1') {
+                        btnClearAll.dataset.confirmPending = '0';
+                        btnClearAll.textContent = 'Vaciar todo el plan';
+                    }
+                }, 4000);
+                return;
+            }
+            btnClearAll.dataset.confirmPending = '0';
+            btnClearAll.textContent = 'Vaciar todo el plan';
+            await this.clearEntirePlan();
         });
         if (btnRepeat) btnRepeat.addEventListener('click', async () => {
             await this.saveSelectedDay({ repeatWeekly: true, showToastMsg: 'Día replicado en todas las semanas.' });
@@ -35818,6 +35838,61 @@ const CoachWeeklyMirror = {
     async clearSelectedDay() {
         const cleared = { title: 'Descanso', modality: 'descanso', isRestDay: true, exercises: [] };
         await this.persistSession(cleared, { showToastMsg: 'Día marcado como descanso.' });
+    },
+
+    async clearEntirePlan() {
+        const athId = this.resolveAthleteId();
+        const emptyPlan = {
+            updated_at: new Date().toISOString(),
+            cleared_by_coach: true,
+            day1: { title: 'Lunes', exercises: [], modality: null, isRestDay: true },
+            day2: { title: 'Martes', exercises: [], modality: null, isRestDay: true },
+            day3: { title: 'Miércoles', exercises: [], modality: null, isRestDay: true },
+            day4: { title: 'Jueves', exercises: [], modality: null, isRestDay: true },
+            day5: { title: 'Viernes', exercises: [], modality: null, isRestDay: true },
+            day6: { title: 'Sábado', exercises: [], modality: null, isRestDay: true },
+            day7: { title: 'Domingo', exercises: [], modality: null, isRestDay: true },
+            calendar_schedule: {}
+        };
+        try { localStorage.setItem(`sens_prescribed_workouts_${athId}`, JSON.stringify(emptyPlan)); } catch (_) {}
+        if (window.__coachAthletesCache && Array.isArray(window.__coachAthletesCache)) {
+            const cached = window.__coachAthletesCache.find(a => a && a.id === athId);
+            if (cached) cached.prescribed_workouts = emptyPlan;
+        }
+        if (AppState && AppState.profile && AppState.profile.id === athId) {
+            AppState.profile.prescribed_workouts = emptyPlan;
+        }
+
+        let supabaseSyncOk = true;
+        let supabaseSyncErr = '';
+        let syncModeLabel = 'Local / Demo';
+        if (typeof persistPrescribedWorkoutsToSupabase === 'function') {
+            const syncRes = await persistPrescribedWorkoutsToSupabase(athId, emptyPlan);
+            if (syncRes && syncRes.ok === false) {
+                supabaseSyncOk = false;
+                supabaseSyncErr = (syncRes.error && syncRes.error.message) || 'Permisos RLS de Supabase bloquearon la actualización.';
+            } else if (syncRes && !syncRes.skipped && !syncRes.localOnly) {
+                syncModeLabel = 'Supabase';
+            }
+        }
+
+        this.render();
+        if (typeof renderDynamicWeekStrip === 'function') renderDynamicWeekStrip();
+        if (typeof renderWorkoutDaysNav === 'function') renderWorkoutDaysNav();
+        const dateStr = this.selectedDateStr || formatDateKey(new Date());
+        const dObj = new Date(dateStr + 'T12:00:00');
+        const dayKey = 'day' + (dObj.getDay() === 0 ? 7 : dObj.getDay());
+        if (typeof renderWorkoutDay === 'function') renderWorkoutDay(dayKey, dateStr);
+        if (typeof updateDynamicTrainingCard === 'function') updateDynamicTrainingCard(dObj);
+
+        if (!supabaseSyncOk && typeof showSensToast === 'function') {
+            showSensToast(`Plan vaciado solo local (Supabase bloqueado): ${supabaseSyncErr}`, 'alert', 7000);
+        } else if (typeof showSensToast === 'function') {
+            const roster = typeof getConsolidatedCoachAthletes === 'function' ? getConsolidatedCoachAthletes() : [];
+            const ath = roster.find(a => a && a.id === athId);
+            const athName = (ath && (ath.full_name || ath.email)) || athId;
+            showSensToast(`✓ Plan completo vaciado (${athName} · ${syncModeLabel})`, 'champagne');
+        }
     },
 
     async persistSession(sessionObj, { repeatWeekly = false, showToastMsg = '' } = {}) {
