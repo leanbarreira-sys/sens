@@ -51298,7 +51298,9 @@ function getResolvedExercise(exOrId, athleteId = null) {
             if (globalRaw) {
                 const globalMap = JSON.parse(globalRaw);
                 if (globalMap && globalMap[resolved.id]) {
+                    const prevVid = resolved.video_local_path;
                     resolved = Object.assign(resolved, globalMap[resolved.id], { _hasGlobalOverride: true });
+                    if (!resolved.video_local_path && prevVid) resolved.video_local_path = prevVid;
                 }
             }
         }
@@ -51312,7 +51314,9 @@ function getResolvedExercise(exOrId, athleteId = null) {
             if (athRaw) {
                 const athMap = JSON.parse(athRaw);
                 if (athMap && athMap[resolved.id]) {
+                    const prevVidAth = resolved.video_local_path;
                     resolved = Object.assign(resolved, athMap[resolved.id], { _hasAthleteOverride: true });
+                    if (!resolved.video_local_path && prevVidAth) resolved.video_local_path = prevVidAth;
                 }
             }
         } catch (e) {}
@@ -51347,7 +51351,9 @@ function hydrateExerciseLibraryInMemory() {
 
     SENS_EXERCISE_LIBRARY.forEach(ex => {
         if (globalMap[ex.id]) {
+            const prevVidMem = ex.video_local_path;
             Object.assign(ex, globalMap[ex.id]);
+            if (!ex.video_local_path && prevVidMem) ex.video_local_path = prevVidMem;
         }
         const tax = getExerciseTaxonomy(ex);
         ex.type_level1 = tax.type;

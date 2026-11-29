@@ -38971,7 +38971,17 @@ if (typeof window.initUserTrackingModule !== 'function') {
         const type1 = (row.nivel_1_tipo || 'muscular').toLowerCase().trim();
         const muscle2 = (row.nivel_2_grupo_muscular || 'piernas').toLowerCase().trim();
         const sub3 = muscle2 === 'piernas' ? (row.nivel_3_submusculo_piernas || null) : null;
-        const videoPath = (row.video_local_path || '').trim();
+        let videoPath = (row.video_local_path || row.video_url || row.video || '').trim();
+        if (!videoPath && typeof SENS_EXERCISE_LIBRARY !== 'undefined' && Array.isArray(SENS_EXERCISE_LIBRARY)) {
+            const normName = nameEs.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+            const matchBase = SENS_EXERCISE_LIBRARY.find(b => b && (
+                b.id === row.id ||
+                (normName && ((b.name_es || b.name || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim() === normName))
+            ));
+            if (matchBase) {
+                videoPath = (matchBase.video_local_path || matchBase.video_url || matchBase.video || '').trim();
+            }
+        }
         const cueEs = (row.cue_technical_es || '').trim();
         const summaryEs = (row.summary_detailed_movement_es || '').trim();
         const detailedEs = (row.detailed_movement_es || summaryEs || '').trim();
@@ -39037,14 +39047,30 @@ if (typeof window.initUserTrackingModule !== 'function') {
         if (targetLib) {
             const idx = targetLib.findIndex(item => item && item.id === normalized.id);
             if (idx >= 0) {
-                targetLib[idx] = Object.assign({}, targetLib[idx], normalized);
+                const existing = targetLib[idx];
+                const merged = Object.assign({}, existing, normalized);
+                if (!normalized.video_local_path && existing && (existing.video_local_path || existing.video_url || existing.video)) {
+                    const preserved = (existing.video_local_path || existing.video_url || existing.video).trim();
+                    merged.video_local_path = preserved;
+                    merged.video_url = preserved;
+                    merged.video = preserved;
+                }
+                Object.assign(targetLib[idx], merged);
             } else {
                 targetLib.unshift(normalized);
             }
             if (typeof EXERCISE_CATALOG !== 'undefined' && Array.isArray(EXERCISE_CATALOG) && EXERCISE_CATALOG !== targetLib) {
                 const idx2 = EXERCISE_CATALOG.findIndex(item => item && item.id === normalized.id);
                 if (idx2 >= 0) {
-                    EXERCISE_CATALOG[idx2] = Object.assign({}, EXERCISE_CATALOG[idx2], normalized);
+                    const existing2 = EXERCISE_CATALOG[idx2];
+                    const merged2 = Object.assign({}, existing2, normalized);
+                    if (!normalized.video_local_path && existing2 && (existing2.video_local_path || existing2.video_url || existing2.video)) {
+                        const preserved2 = (existing2.video_local_path || existing2.video_url || existing2.video).trim();
+                        merged2.video_local_path = preserved2;
+                        merged2.video_url = preserved2;
+                        merged2.video = preserved2;
+                    }
+                    Object.assign(EXERCISE_CATALOG[idx2], merged2);
                 } else {
                     EXERCISE_CATALOG.unshift(normalized);
                 }
