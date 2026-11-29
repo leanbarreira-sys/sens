@@ -4998,6 +4998,14 @@ function openUserPortal(forceOnboarding = false) {
             if (!window._sensCoachAdminProfile && AppState.profile && AppState.profile.role !== 'user_normal') {
                 window._sensCoachAdminProfile = { ...AppState.profile };
             }
+            const targetAthId = AppState.activeAthleteId ||
+                (typeof CoachWorkoutsMaster !== 'undefined' && CoachWorkoutsMaster.activeAthleteId) ||
+                (typeof coachWorkoutState !== 'undefined' && coachWorkoutState.activeAthleteId) ||
+                null;
+            if (targetAthId && typeof inspectAthleteAsCoach === 'function') {
+                inspectAthleteAsCoach(targetAthId);
+                return;
+            }
             switchPortalView('dashView');
             if (window.scrollY > 80) window.scrollTo(0, 0);
         });
@@ -16664,6 +16672,13 @@ async function persistPrescribedWorkoutsToSupabase(athId, data, extraFields = {}
     // Si no es un UUID válido de Postgres (ej. usr-vip-001, local_123), es un atleta local/demo
     const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(athId);
     if (!isUuid) {
+        if (athId === 'mock_vip' || athId === 'usr-vip-001') {
+            try {
+                const serialized = JSON.stringify(data);
+                localStorage.setItem('sens_prescribed_workouts_mock_vip', serialized);
+                localStorage.setItem('sens_prescribed_workouts_usr-vip-001', serialized);
+            } catch (_) {}
+        }
         return { ok: true, localOnly: true };
     }
 
@@ -16787,7 +16802,9 @@ function getCoachAthleteWorkoutData(athId) {
     };
 
     let localPlan = null;
-    const rawLocal = localStorage.getItem(`sens_prescribed_workouts_${athId}`);
+    const rawLocal = localStorage.getItem(`sens_prescribed_workouts_${athId}`) ||
+        (athId === 'usr-vip-001' ? localStorage.getItem('sens_prescribed_workouts_mock_vip') : null) ||
+        (athId === 'mock_vip' ? localStorage.getItem('sens_prescribed_workouts_usr-vip-001') : null);
     if (rawLocal) {
         try {
             const parsed = JSON.parse(rawLocal);
